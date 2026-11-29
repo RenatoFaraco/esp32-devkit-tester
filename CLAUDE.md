@@ -75,8 +75,9 @@ esp32-devkit-tester/
   Tudo o que cruza o cabo está em `docs/context/spec/` — mudou o formato, mudam a spec, os dois
   lados e os testes no mesmo commit.
 - **Não destrutivo por padrão.** A v0.1 só fala com o ROM bootloader e não grava nada (ADR-003).
-  Gravar firmware de teste (v0.2+) exige confirmação na TUI; testes de flash só escrevem numa
-  partição `scratch`.
+  Na v0.2 o firmware de teste vai **só para a RAM** pelo ROM (sem stub), com confirmação na TUI;
+  a única escrita na flash é um setor de 4 KiB que já estava em branco, com diário de restauração
+  no PC (ADR-012). eFuse nunca.
 - **Capacidades por chip são dado, não `if`.** Host: uma tabela única (ADR-004). Firmware:
   macros `SOC_*` de `soc/soc_caps.h`, nunca `CONFIG_IDF_TARGET_*` espalhado.
 - **Teste que não se aplica é SKIP, não FAIL** (ex.: JTAG embutido no ESP32 original, Wi-Fi no H2).

@@ -73,7 +73,9 @@ ID da flash por `spi_command`, que escreve `USR`/`USR2`/`W0`/`CMD` e restaura s�
   flash é emitido; a verificação manual continua em `hardware.md`.
 - O "não destrutivo" do ADR-003 passa a ter definição operacional: **nada persistente muda;
   o volátil que muda está listado aqui e some no hard reset final**.
-- A v0.2 reabre a questão do stub (gravação do firmware de teste) num ADR próprio.
+- A v0.2 reabre a questão do stub (gravação do firmware de teste) num ADR próprio: ADR-012
+  (proposta) mantém o stub proibido e soma à lista fechada `MEM_*`, `SPI_FLASH_MD5`,
+  `CHANGE_BAUDRATE` na carga e `FLASH_*` só para restaurar um setor do diário.
 - Plataformas: nada muda entre Windows, Linux e macOS. No WSL2 (fase 2) o hard reset pela
   porta nativa derruba o repasse do usbipd; a ponte como porta primária (ADR-008) contorna.
 

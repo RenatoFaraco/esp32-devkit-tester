@@ -20,3 +20,5 @@ download no reset) não muda nada; gravar um firmware de teste muda.
 - Refinado pelo dono (2026-11-26): a partir da v0.2, além de confirmar antes de gravar, o
   testador deixa a flash idêntica à de antes e não deixa nada seu na placa (PRD v0.2, "Requisito
   do dono"). Isso substitui o item 3 ("testes de flash escrevem só na partição `scratch`").
+- Como a v0.2 cumpre isso (imagem de teste só na RAM, um setor em branco como único ponto de
+  escrita, diário de restauração): ADR-012 (proposta, 2026-11-29).

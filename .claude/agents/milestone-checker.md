@@ -22,7 +22,7 @@ testes é o `test-runner`.
 - Regras que dá para checar por busca: `ratatui`/`crossterm` só em `host/src/ui/`;
   `#[cfg(windows)]`/`#[cfg(unix)]` só em `host/src/platform/`; `COM` ou `ttyACM` literais;
   `unwrap()`/`expect(` fora de testes no host; `CONFIG_IDF_TARGET_` em `firmware/` fora de
-  Kconfig/sdkconfig; escrita em flash fora da partição `scratch`.
+  Kconfig/sdkconfig; escrita em flash fora do setor em branco do ADR-012 (`esp_flash_write`/`erase` só em `dkt_flash`).
 - Critério que só se confirma na placa → ⚠️ "requer hardware" com a evidência que houver.
 
 ## Formato da resposta
