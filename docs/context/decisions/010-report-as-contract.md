@@ -1,5 +1,5 @@
 # ADR-010: O relatório como contrato — estados, `--json`, códigos de saída e seleção de placa
-- Status: proposta
+- Status: aceita (implementada e validada na bancada na v0.1.0, 2026-11-29)
 - Data: 2026-11-26
 
 ## Contexto

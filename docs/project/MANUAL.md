@@ -46,8 +46,8 @@ rodar o firmware que já tinha (seção 6).
 - **Rust** estável com o toolchain MSVC: `docs/project/SETUP.md`, seções 1 a 3. Para testar
   placas **não é preciso ESP-IDF**: o testador conversa com o bootloader que vem gravado no
   silício.
-- Uma placa ESP32 de qualquer família suportada: ESP32, C3, C5, C6, S3, P4 (H2 quando houver
-  placa).
+- Uma placa ESP32. Validadas na `v0.1.0`: ESP32, C3, C6 e S3. C5, P4 e H2 já estão na tabela de
+  chips e são validadas na `v0.1.1`.
 - Um cabo USB **de dados** (cabo só de carga não enumera nada).
 
 ### 1.2 Compilar (uma vez, e a cada atualização)

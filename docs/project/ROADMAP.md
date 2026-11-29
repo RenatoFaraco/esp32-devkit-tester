@@ -24,14 +24,23 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 - **Pronto quando:** CI verde num push. ✅ Entregue em `v0.0.1` (2026-11-26).
 
 ## M1 · Identificar 🖥️🔌 — `v0.1.0` · [PRD](../context/prd/v0.1-identify.md)
-- [ ] Enumeração e classificação de portas por VID:PID; agrupamento por placa (H2)
-- [ ] Entrar no ROM e sincronizar em cada porta (H3)
-- [ ] Tabela de capacidades por chip com fontes (ADR-004)
-- [ ] Probe: chip, revisão, MAC, eFuses, flash, PSRAM declarada (H4) e registradores (H5)
-- [ ] Modelo do relatório + renderização estilo Jest (H6) e painel "Board" (H7)
-- [ ] `--no-tui`, `--json`, código de saída (H8); erros sem panic (H9)
-- [ ] Bring-up das 6 placas registrado em `hardware.md`
-- **Pronto quando:** critérios 1–5 do PRD v0.1 → **release `v0.1.0`**.
+- [x] Enumeração e classificação de portas por VID:PID; agrupamento por placa (H2)
+- [x] Entrar no ROM e sincronizar em cada porta (H3); fallback para a próxima porta que sincroniza
+- [x] Tabela de capacidades por chip com fontes (ADR-004)
+- [x] Probe: chip, revisão, MAC, eFuses, flash, PSRAM declarada (H4) e registradores (H5)
+- [x] Modelo do relatório + renderização estilo Jest (H6) e painel "Board" (H7)
+- [x] `--no-tui`, `--json`, código de saída (H8); erros sem panic (H9)
+- [x] Bring-up das 4 placas da bancada (ESP32, C3, C6, S3) registrado em `hardware.md`; C5, P4 e
+      H2 passam para a `v0.1.1` (milestone "v0.1.1 · More chips"), quando as placas chegarem
+- [x] Manual de uso (pt-BR + en) com imagens de sessões reais da bancada
+- **Pronto quando:** critérios 1–5 do PRD v0.1 → **release `v0.1.0`**. ✅ Entregue em `v0.1.0`
+  (2026-11-29).
+
+## v0.1.1 · Mais chips 🔌 — `v0.1.1` (milestone "v0.1.1 · More chips (C5, P4, H2)")
+- [ ] Bring-up da ESP32-C5 (#28) e da ESP32-P4 (#31): parte 1 (`esptool`, fixture) e parte 2
+      (`devkit-tester` igual ao `esptool`), alvo novo na matriz de build do firmware
+- [ ] ESP32-H2 quando a placa for comprada
+- **Pronto quando:** critério 1 do PRD v0.1 vale também para C5 e P4 → **release `v0.1.1`**.
 
 ## M2 · Testes na placa 🔌 — `v0.2.0` · [PRD](../context/prd/v0.2-on-target-tests.md)
 Detalhar quando o PRD virar corrente (ADR-005 → spec do protocolo primeiro).

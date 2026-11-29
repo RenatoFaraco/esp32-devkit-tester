@@ -18,6 +18,66 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
+Identify (milestone M1). Plug in a board, press a key and get a Jest-style report of what the
+chip's ROM bootloader says about it, without writing anything to the board. Validated on the
+four bench families: ESP32, ESP32-C3, ESP32-C6 and ESP32-S3. ESP32-C5, ESP32-P4 and ESP32-H2 are
+in the chip table and will be validated in 0.1.1, when the boards arrive.
+
+### Added
+- **Terminal UI (`devkit-tester`):**
+  - live board list that refreshes on hot-plug without opening any port;
+  - confirmation before a bridge is identified (it gets a reset);
+  - a running view that stays responsive (worker thread);
+  - Jest-style report with ✓ ✕ ○, reasons, expected × read and findings, with wrapping and
+    scrolling;
+  - a **Board** tab, the board's sheet, merging the chip table with what was read.
+- **One board, all its ports:**
+  - ports found by USB VID:PID, never by COM name;
+  - the native USB-Serial/JTAG port identified by its serial number (= factory MAC);
+  - bridges (CP210x, CH340/CH340K, CH343, CH9102, FTDI) identified by the MAC read from the ROM;
+  - both ports grouped into one board and tested in sequence, waiting for the native port to
+    re-enumerate after a reset;
+  - suites run through the next port that syncs when the preferred one is busy.
+- **Suites:**
+  - `port`: sync and MAC on every port;
+  - `rom`: chip identity, silicon revision, crystal, and the MAC re-read from eFuse through
+    `READ_REG`;
+  - `efuse`: package, in-package PSRAM and flash;
+  - `flash`: JEDEC ID and size.
+  - A test that does not apply is SKIP with a reason, never FAIL (e.g. the ESP32 has no
+    USB-Serial/JTAG).
+- **Chip capability table** (ESP32, C3, C5, C6, S3, P4, H2) with datasheet/TRM sources. Every
+  field is marked invariant or variable, and a disagreement with the board is a finding.
+- **Scripts and CI:**
+  - `--no-tui` for a text report (plain ASCII when redirected);
+  - `--json`, one line following
+    [`docs/context/spec/report-json.md`](docs/context/spec/report-json.md) (schema 1);
+  - `--port` takes a port name, USB serial or MAC;
+  - exit codes 0 (no failure), 1 (a test failed), 2 (nothing tested, stdout empty);
+  - Ctrl+C always resets the board back to its app.
+- **User manual** in Portuguese and English
+  ([`docs/project/MANUAL.en.md`](docs/project/MANUAL.en.md)), with screenshots redrawn from real
+  bench sessions by the tool's own code.
+
+### Guarantees
+- **Read-only:**
+  - ROM bootloader only: no RAM stub, no flash or eFuse writes, no baud change;
+  - every session ends with a hard reset back to the board's firmware;
+  - a test fails the build if the probe ever mentions a write API.
+- **Proven on the bench:** a full-flash SHA-256 is identical before and after a run (criterion 4,
+  `docs/context/hardware.md`).
+- **Board text is untrusted:** it is sanitized to printable ASCII before it reaches the screen or
+  the JSON. Errors from the board never panic the host.
+- **WSL1 is refused** with a clear message before any port is opened.
+
+### Known issues
+- Behind a USB hub, the native USB-Serial/JTAG port can get stuck after a reset. Plug boards
+  directly into the PC (#65); automatic recovery is tracked in #73.
+- The original ESP32 takes about 6 s to sync: its ROM lacks `GET_SECURITY_INFO`, and the
+  DevKit V1 auto-reset needs a few attempts.
+
 ## [0.0.1] - 2026-11-26
 
 Foundation (milestone M0). Nothing talks to a board yet; this release proves the toolchains and
@@ -43,5 +103,6 @@ the guard rails that v0.1 builds on.
 - ADR-001 accepted: inside ESP-IDF, `-Wall -Wextra -Werror` needs the warnings the IDF disables
   re-enabled one by one as `-Werror=<x>`.
 
-[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/releases/tag/v0.0.1

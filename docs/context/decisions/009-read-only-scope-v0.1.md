@@ -1,5 +1,5 @@
 # ADR-009: O que "só leitura" quer dizer na v0.1 (refina o ADR-003)
-- Status: proposta
+- Status: aceita (implementada e validada na bancada na v0.1.0, 2026-11-29)
 - Data: 2026-11-26
 
 ## Contexto

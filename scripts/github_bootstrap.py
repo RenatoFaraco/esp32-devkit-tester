@@ -58,6 +58,11 @@ MILESTONES = [
         "open",
     ),
     (
+        "v0.1.1 · More chips (C5, P4, H2)",
+        "Bring-up and validation of the boards that had not arrived for v0.1.0: ESP32-C5, ESP32-P4 (and ESP32-H2 once bought). The chip table already has them; this release validates them on real boards.",
+        "open",
+    ),
+    (
         "M2 · On-target tests (v0.2)",
         "v0.2.0 — Test firmware (C/ESP-IDF, one build per chip) loaded only after explicit confirmation; on-target SRAM, PSRAM, flash (scratch partition only), CPU and timer tests in the same Jest-style report via a versioned result-line protocol (ADR-005).",
         "open",
@@ -89,13 +94,13 @@ def body(summary, scope, done, refs, depends=None):
     return "\n".join(lines)
 
 
-M0, M1 = (m[0] for m in MILESTONES[:2])
+M0, M1, M1_1 = (m[0] for m in MILESTONES[:3])
 
 
-def bring_up(key, name, extra_scope=(), extra_done=()):
+def bring_up(key, name, extra_scope=(), extra_done=(), milestone=None):
     """Bring-up issue for one bench board (PRD v0.1 §7 criteria 1 and 2)."""
     return (
-        M1,
+        milestone or M1,
         ["board", f"chip:{key}"],
         f"board: bring-up {name}",
         body(
@@ -617,6 +622,7 @@ ISSUES = [
         "esp32c5",
         "ESP32-C5",
         extra_scope=["Board on its way: start when it arrives"],
+        milestone=M1_1,
         extra_done=["Target added to the firmware build matrix (`fw` hello + CI)"],
     ),
     bring_up(
@@ -629,6 +635,7 @@ ISSUES = [
         "esp32p4",
         "ESP32-P4",
         extra_scope=["Board on its way: start when it arrives; `sdkconfig.defaults.esp32p4` matches its silicon revision"],
+        milestone=M1_1,
         extra_done=["Target added to the firmware build matrix (`fw` hello + CI)"],
     ),
     (
