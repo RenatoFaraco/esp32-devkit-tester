@@ -67,6 +67,9 @@ $t = "host\target\release\devkit-tester.exe"
 
 ### 1.3 Ligar a placa
 
+**Ligue a placa direto numa porta USB do PC, sem hub.** Na bancada, as portas travaram três vezes
+atrás de um hub e nenhuma vez direto no notebook (seção 7).
+
 Muitas placas têm **duas** USB: uma ponte USB-serial (CP210x, CH340, CH343, CH9102) e a USB
 nativa do chip (USB-Serial/JTAG, nos C3, C5, C6, S3, P4 e H2). Ligue **as duas** se puder: o
 testador junta as duas numa placa só e testa cada porta. Com uma só, ele testa o que estiver
@@ -167,19 +170,12 @@ rádios, USB.
 
 ## 3. O que acontece em cada situação
 
-> As situações sem imagem ainda serão gravadas (issue #65). Os textos abaixo são saídas reais da
-> bancada.
-
 ### 3.1 ESP32 original (sem USB-Serial/JTAG)
 
 O ESP32 original não tem USB nativa: o teste `usb-serial-jtag` sai como **SKIP**, não FAIL. Placa
 que não tem o recurso não está com defeito.
 
-```
-    ○ usb-serial-jtag
-                           └ chip has no USB-Serial/JTAG; JTAG needs an
-                             external probe (GPIO12-15)
-```
+![ESP32 DevKit V1](manual/img/esp32_report.svg)
 
 O `uart-bridge` dessas placas leva ~6 s: o ROM do ESP32 original não conhece o comando que os
 chips novos usam para se identificar, e o circuito de auto-reset do DevKit V1 pede algumas
@@ -190,14 +186,14 @@ tentativas.
 Se o firmware gravado usa o **USB OTG** (TinyUSB), a USB nativa aparece como `303A:4001` e
 **não** como USB-Serial/JTAG. Ela é listada à parte e nunca é aberta:
 
-```
- Other ports (not tested)
-   · COM14  303A:4001        Espressif USB from the app firmware (USB OTG)
-```
+![S3 com a demo de fábrica em USB OTG](manual/img/s3_otg_list.svg)
 
 O `usb-serial-jtag` da placa sai como SKIP `native USB not connected on this board`. Com um
 firmware que não use o OTG (qualquer exemplo do ESP-IDF, como o `hello_world`), a porta volta a
-ser `303A:1001` e é testada (seção 5).
+ser `303A:1001`, com o MAC no número de série, e a placa passa a ser testada pelas duas portas
+(seção 5). A mesma S3, depois de gravar um hello world:
+
+![a mesma S3 com um hello world](manual/img/s3_both_list.svg)
 
 ### 3.3 Porta ocupada por outro programa
 
@@ -205,13 +201,10 @@ Um monitor serial aberto na porta (esp32-logcat, idf.py monitor, PuTTY) impede o
 porta. O teste falha com o motivo, e a placa continua marcada como de volta ao firmware, porque
 o testador nem chegou a tocá-la por ali:
 
-```
-    ✕ usb-serial-jtag                                                   5 ms
-                           └ port busy: another program (e.g. a serial
-                             monitor) has it open
-```
+![porta ocupada](manual/img/busy_report.svg)
 
-Feche o outro programa e teste de novo.
+Aqui o esp32-logcat estava aberto na porta nativa da C3: só o teste dela falha, as suítes rodam
+pela ponte. Feche o outro programa e teste de novo.
 
 Se só **uma** das portas estiver ocupada (o logcat na ponte, por exemplo), o testador usa a
 outra: as suítes rodam pela porta que sincronizou, e só o teste da porta ocupada falha. Lembre que
@@ -220,9 +213,12 @@ porta vê um restart.
 
 ### 3.4 Placa desplugada no meio do teste
 
-O teste em andamento vira **FAIL** `port disconnected during…`, os seguintes viram **SKIP**
-`not run: … failed`, e nenhum teste some do relatório. A TUI continua respondendo, e o `--no-tui`
-sai com código 1.
+O teste em andamento vira **FAIL** `port disconnected…`, os seguintes viram **SKIP**
+`not run: … failed`, e nenhum teste some do relatório. O rodapé diz que a placa **não** voltou ao
+firmware (ela saiu do USB). A TUI continua respondendo, e o `--no-tui` sai com código 1. Na imagem,
+o cabo da ESP32 foi puxado durante o sync:
+
+![cabo puxado no meio](manual/img/unplug_report.svg)
 
 ### 3.5 COM que muda de número
 
@@ -271,6 +267,8 @@ no stderr, com o `--port` pronto para copiar, e sai com código 2:
 
 Uma linha JSON no stdout, no formato da spec `docs/context/spec/report-json.md` (versão do
 esquema no campo `schema_version`). `--json` já implica `--no-tui`.
+
+![--json](manual/img/json_json.svg)
 
 ```powershell
 $r = & $t --json --port 80:53:e0:0a:5d:ac | ConvertFrom-Json
@@ -347,7 +345,8 @@ de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
 | Nenhuma placa na lista | cabo só de carga; driver da ponte ausente | outro cabo; instale o driver CH34x/CP210x; veja se a COM aparece no Gerenciador de Dispositivos |
 | `identification failed: timeout` numa ponte | placa recém-plugada ainda bootando; auto-reset marginal (DevKit V1) | espere 2 s e aperte `i`; o testador já tenta duas vezes |
 | `✕ … port busy` | outro programa com a porta aberta | feche o monitor serial |
-| `sync failed: timeout` só na porta nativa, em toda tentativa | a USB nativa travou (visto na C6 atrás de hub, depois de mexer em outra placa no mesmo hub) | desplugue os **dois** cabos da placa, espere 5 s e plugue de novo (issue #65) |
+| `sync failed: timeout` (ou `os error 31`) só na porta nativa, em toda tentativa | a USB-Serial/JTAG do chip travou ao ser reaberta enquanto re-enumerava; na bancada só aconteceu **atrás de hub USB** (3 vezes; direto no notebook, 0 em mais de 30 ciclos) | ligue a placa **direto no PC, sem hub**; para destravar, um reset pela ponte (teste de novo pela ponte) ou desplugue os dois cabos (issues #65, #73) |
+| Uma ponte para de responder, até o `esptool` dá `Write timeout` | a ponte travou atrás do hub (visto numa CH9102) | desplugue, espere 5 s e ligue direto no PC |
 | A USB nativa aparece em *Other ports* | o firmware usa USB OTG | normal; para testá-la, grave um firmware sem OTG |
 | No monitor serial do S3 de demonstração: `SHA-256 comparison failed … Attempting to boot anyway` | o bootloader da demo de fábrica tem o hash desatualizado | não é o testador: aparece também apertando RST; a placa funciona |
 | `WSL1 is not supported` | WSL1 não tem dispositivos USB | use o Windows direto, ou o WSL2 com `usbipd-win` |

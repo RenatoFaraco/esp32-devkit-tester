@@ -469,6 +469,12 @@ pub fn run_board(
             let result = session.hard_reset();
             board_reset = board_reset || touched_board(&sync, &result);
             reset = after_session(reset, result);
+            if matches!(&sync.mac, Err(SyncError::Probe(ProbeError::Disconnected))) {
+                // The port vanished mid-sync (cable pulled): nothing can say the board is back in
+                // its app, whatever an earlier session left. A later session that resets it
+                // (a retry after re-enumeration) overrides this again.
+                reset = HardReset::not_done(&ProbeError::Disconnected.to_string());
+            }
             drop(session);
             let failed = matches!(&sync.mac, Err(SyncError::Probe(_)));
             if !failed || tries >= attempts {
@@ -1593,6 +1599,43 @@ mod tests {
 
     /// A bridge whose sync timed out did open the port and reset the board on the way out: the
     /// native port is awaited, then runs the suites.
+    #[test]
+    fn cable_pulled_during_sync_is_not_reported_as_back_to_its_app() {
+        // Bench, 2026-11-29: the ESP32 cable pulled during the bridge sync. The identification
+        // had reset the board earlier, but after the pull nothing can claim it is back in its app.
+        let board = Board::new(
+            mac("1c:c3:ab:d2:2a:18"),
+            Some(chip("esp32")),
+            vec![ch9102("COM8")],
+        )
+        .unwrap();
+        let mut enumerate = script(vec![vec![]]);
+        let bench = Bench::new(&[(
+            "COM8",
+            fake("esp32").fail_at(Step::Connect, ProbeError::Disconnected),
+        )]);
+        let time = FakeTime::default();
+        let report = run_board(
+            &mut bench.factory(),
+            &board,
+            &time,
+            &time,
+            &mut enumerate,
+            &mut |_| {},
+        );
+
+        let bridge = outcome(&report, UART_BRIDGE);
+        assert_eq!(bridge.state(), State::Fail);
+        assert!(!report.hard_reset().is_done());
+        assert_eq!(
+            report.hard_reset().reason().map(SafeText::as_str),
+            Some(ProbeError::Disconnected.to_string().as_str())
+        );
+        for id in BOARD_TESTS {
+            assert_eq!(outcome(&report, id).state(), State::Skip, "{id}");
+        }
+    }
+
     #[test]
     fn bridge_timeout_waits_for_the_native_port_and_falls_back() {
         let board = c6_board();
