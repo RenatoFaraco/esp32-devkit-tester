@@ -1,0 +1,207 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-11-29T17:01:50Z",
+    "host_version": "0.0.1",
+    "note": "S3 with the factory demo on USB OTG (303A:4001)",
+    "port": null,
+    "run": true
+  },
+  "ports": [
+    {
+      "name": "COM14",
+      "usb": {
+        "vid": "303A",
+        "pid": "4001",
+        "serial": "123456",
+        "manufacturer": "Microsoft",
+        "product": "Dispositivo Serial USB (COM14)",
+        "interface": 0
+      }
+    },
+    {
+      "name": "COM12",
+      "usb": {
+        "vid": "1A86",
+        "pid": "55D3",
+        "serial": "5D28088406",
+        "manufacturer": "wch.cn",
+        "product": "USB-Enhanced-SERIAL CH343 (COM12)",
+        "interface": null
+      }
+    }
+  ],
+  "identified": [
+    {
+      "result": "found",
+      "port": {
+        "name": "COM12",
+        "usb": {
+          "vid": "1A86",
+          "pid": "55D3",
+          "serial": "5D28088406",
+          "manufacturer": "wch.cn",
+          "product": "USB-Enhanced-SERIAL CH343 (COM12)",
+          "interface": null
+        }
+      },
+      "mac": "10:51:db:84:14:0c",
+      "chip": "esp32s3",
+      "reset": {
+        "done": true,
+        "reason": null
+      }
+    }
+  ],
+  "report": {
+    "board": {
+      "chip": {
+        "description": null,
+        "name": "ESP32-S3",
+        "revision": {
+          "major": 0,
+          "minor": 2
+        },
+        "target": "esp32s3"
+      },
+      "mac": "10:51:db:84:14:0c",
+      "ports": [
+        {
+          "bridge_model": "CH343",
+          "kind": "bridge",
+          "pid": "55D3",
+          "primary": true,
+          "usb_serial": "5D28088406",
+          "vid": "1A86"
+        }
+      ]
+    },
+    "hard_reset": {
+      "done": true,
+      "reason": null
+    },
+    "schema_version": 1,
+    "summary": {
+      "failed": 0,
+      "passed": 10,
+      "skipped": 1,
+      "total": 11
+    },
+    "tests": [
+      {
+        "duration_ms": 359,
+        "expected": "10:51:db:84:14:0c",
+        "finding": null,
+        "name": "uart-bridge",
+        "read": "10:51:db:84:14:0c",
+        "reason": null,
+        "state": "pass",
+        "suite": "port"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "usb-serial-jtag",
+        "read": null,
+        "reason": "native USB not connected on this board",
+        "state": "skip",
+        "suite": "port"
+      },
+      {
+        "duration_ms": 4,
+        "expected": "security info chip id 9",
+        "finding": null,
+        "name": "chip-identity",
+        "read": "security info chip id 9",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 14,
+        "expected": null,
+        "finding": null,
+        "name": "revision",
+        "read": "v0.2",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": "40 MHz",
+        "finding": null,
+        "name": "crystal",
+        "read": "40 MHz",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 11,
+        "expected": "10:51:db:84:14:0c",
+        "finding": null,
+        "name": "mac-efuse-reg",
+        "read": "10:51:db:84:14:0c",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 3,
+        "expected": null,
+        "finding": null,
+        "name": "package",
+        "read": "package 0",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 9,
+        "expected": null,
+        "finding": null,
+        "name": "psram",
+        "read": "8 MB in package (AP_3v3)",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 3,
+        "expected": null,
+        "finding": null,
+        "name": "embedded-flash",
+        "read": "none",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 39,
+        "expected": null,
+        "finding": null,
+        "name": "jedec-id",
+        "read": "0x684018",
+        "reason": null,
+        "state": "pass",
+        "suite": "flash"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "size",
+        "read": "16 MB",
+        "reason": null,
+        "state": "pass",
+        "suite": "flash"
+      }
+    ],
+    "tool": {
+      "name": "devkit-tester",
+      "version": "0.0.1"
+    }
+  }
+}

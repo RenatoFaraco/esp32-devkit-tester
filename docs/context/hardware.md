@@ -99,6 +99,12 @@ como entrou: prova de hash da flash na seção seguinte.
   desatualizado (`SHA-256 comparison failed … Attempting to boot anyway`), presente também
   apertando RST sem o testador — não é o testador. A segunda S3 do dono, com a mesma demo, mostra os
   mesmos dois sintomas.
+- **Firmware trocado (2026-11-29):** a demo foi substituída por um hello world (LED RGB WS2812 no
+  GPIO48 em vermelho fraco, cabeçalho de 16 MB; backup da flash da demo guardado pelo dono). Sem o
+  OTG, a USB volta a ser `303A:1001` com o MAC (`10:51:DB:84:14:0C`) no número de série, e a S3
+  passa a ser testada pelas duas portas: **11/11**. O ROM marca `rst:0x15 (USB_UART_CHIP_RESET)`
+  para o reset pela nativa e `rst:0x1 (POWERON)` para o reset pela ponte (EN); o IDF confirma
+  `spi_flash: detected chip: boya` para o fabricante `0x68`.
 
 ### ESP32-C5 e ESP32-P4 (#28, #31)
 Placas a caminho: parte 1 e parte 2 quando chegarem.
@@ -128,8 +134,13 @@ esp32-logcat grava o log na flash e não serve) e faça sempre os dois controles
   do mesmo hub, a `303A:1001` da C6 respondeu `ERROR_GEN_FAILURE` ("dispositivo não está
   funcionando") e depois deu timeout em todo sync, mesmo testada sozinha, até desligar e religar
   os dois cabos; depois disso, 5/5 execuções com 11/11. O host tenta de novo uma porta não
-  primária que falha (3 tentativas, 500 ms de acomodação após a re-enumeração); a causa raiz fica
-  na issue #65.
+  primária que falha (3 tentativas, 500 ms de acomodação após a re-enumeração).
+  **Causa (#65, teste A/B de 2026-11-29):** abrir a nativa enquanto ela re-enumera (`os error 31`)
+  às vezes deixa o USB-Serial/JTAG **do chip** preso — sync dá timeout até um reset externo; um
+  reset pelo EN (pela ponte) destrava na hora, sem tirar a energia. Ciclos ponte/nativa
+  alternados: **no hub**, falha no 9º; **direto no notebook, 32/32 limpos**. Os três travamentos
+  vistos (nativa da C6 duas vezes, ponte CH9102 de uma ESP32 com `Write timeout` uma vez) foram
+  todos atrás do hub. Regra: ligar a placa direto no PC. Recuperação automática: issue #73.
 - **Reset do chip derruba a porta nativa, seja qual for a porta usada.** Um hard reset pela
   ponte (RTS → EN) reinicia o chip inteiro, inclusive o USB-Serial/JTAG: a porta `303A:1001`
   some e volta em menos de 2 s (C3 e C6, Windows, 2026-11-26), com o mesmo número de série. O

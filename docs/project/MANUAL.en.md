@@ -65,6 +65,9 @@ $t = "host\target\release\devkit-tester.exe"
 
 ### 1.3 Plug the board in
 
+**Plug the board directly into a USB port of the PC, not through a hub.** On the bench, ports got
+stuck three times behind a hub and never directly on the notebook (section 7).
+
 Many boards have **two** USB ports: a USB-serial bridge (CP210x, CH340, CH343, CH9102) and the
 chip's native USB (USB-Serial/JTAG, on C3, C5, C6, S3, P4 and H2). Plug in **both** if you can:
 the tester joins them into one board and tests each port. With just one, it tests what is
@@ -168,19 +171,12 @@ USB.
 
 ## 3. What happens in each situation
 
-> Situations without an image are still to be recorded (issue #65). The text below is real bench
-> output.
-
 ### 3.1 Original ESP32 (no USB-Serial/JTAG)
 
 The original ESP32 has no native USB: the `usb-serial-jtag` test is a **SKIP**, not a FAIL. A
 board without the feature is not faulty.
 
-```
-    ○ usb-serial-jtag
-                           └ chip has no USB-Serial/JTAG; JTAG needs an
-                             external probe (GPIO12-15)
-```
+![ESP32 DevKit V1](manual/img/esp32_report.svg)
 
 On these boards `uart-bridge` takes ~6 s: the original ESP32 ROM doesn't know the command newer
 chips use to identify themselves, and the DevKit V1 auto-reset circuit needs a few attempts.
@@ -190,14 +186,14 @@ chips use to identify themselves, and the DevKit V1 auto-reset circuit needs a f
 If the flashed firmware uses **USB OTG** (TinyUSB), the native USB shows as `303A:4001`, **not**
 as USB-Serial/JTAG. It is listed apart and never opened:
 
-```
- Other ports (not tested)
-   · COM14  303A:4001        Espressif USB from the app firmware (USB OTG)
-```
+![S3 with the factory demo on USB OTG](manual/img/s3_otg_list.svg)
 
 The board's `usb-serial-jtag` is a SKIP `native USB not connected on this board`. With firmware
-that doesn't use OTG (any ESP-IDF example, such as `hello_world`), the port is `303A:1001` again
-and gets tested (section 5).
+that doesn't use OTG (any ESP-IDF example, such as `hello_world`), the port is `303A:1001` again,
+with the MAC as its serial number, and the board is tested through both ports (section 5). The
+same S3 after flashing a hello world:
+
+![the same S3 with a hello world](manual/img/s3_both_list.svg)
 
 ### 3.3 Port in use by another program
 
@@ -205,13 +201,10 @@ A serial monitor open on the port (esp32-logcat, idf.py monitor, PuTTY) blocks t
 port. The test fails with the reason, and the board is still reported back to its firmware,
 because the tester never touched it through that port:
 
-```
-    ✕ usb-serial-jtag                                                   5 ms
-                           └ port busy: another program (e.g. a serial
-                             monitor) has it open
-```
+![port in use](manual/img/busy_report.svg)
 
-Close the other program and test again.
+Here esp32-logcat had the C3's native port open: only that port's test fails, and the suites run
+through the bridge. Close the other program and test again.
 
 If only **one** of the ports is busy (esp32-logcat on the bridge, for instance), the tester uses
 the other: the suites run through the port that synced, and only the busy port's test fails.
@@ -220,9 +213,12 @@ monitor open on the other port sees a restart.
 
 ### 3.4 Board unplugged mid-run
 
-The running test becomes **FAIL** `port disconnected during…`, the following ones become
-**SKIP** `not run: … failed`, and no test disappears from the report. The TUI keeps responding,
-and `--no-tui` exits with code 1.
+The running test becomes **FAIL** `port disconnected…`, the following ones become **SKIP**
+`not run: … failed`, and no test disappears from the report. The footer says the board is **not**
+back to its firmware (it left the USB). The TUI keeps responding, and `--no-tui` exits with
+code 1. In the image the ESP32 cable was pulled during the sync:
+
+![cable pulled mid-run](manual/img/unplug_report.svg)
 
 ### 3.5 COM number that changes
 
@@ -270,6 +266,8 @@ them on stderr, with the `--port` value ready to copy, and exits with code 2:
 
 One JSON line on stdout, in the format of the spec `docs/context/spec/report-json.md` (the schema
 version is in `schema_version`). `--json` implies `--no-tui`.
+
+![--json](manual/img/json_json.svg)
 
 ```powershell
 $r = & $t --json --port 80:53:e0:0a:5d:ac | ConvertFrom-Json
@@ -347,7 +345,8 @@ the factory, cannot be erased and answers even with an empty flash.
 | No board in the list | charge-only cable; bridge driver missing | another cable; install the CH34x/CP210x driver; check that the COM shows in Device Manager |
 | `identification failed: timeout` on a bridge | board just plugged in, still booting; marginal auto-reset (DevKit V1) | wait 2 s and press `i`; the tester already tries twice |
 | `✕ … port busy` | another program has the port open | close the serial monitor |
-| `sync failed: timeout` only on the native port, every attempt | the native USB got wedged (seen on a C6 behind a hub, after another board on the same hub was touched) | unplug **both** cables of the board, wait 5 s and plug them back (issue #65) |
+| `sync failed: timeout` (or `os error 31`) only on the native port, every attempt | the chip's USB-Serial/JTAG got stuck when reopened while re-enumerating; on the bench it only happened **behind a USB hub** (3 times; directly on the notebook, 0 in over 30 cycles) | plug the board **directly into the PC, no hub**; to clear it, a reset through the bridge (test again through the bridge) or unplug both cables (issues #65, #73) |
+| A bridge stops answering, even `esptool` gets `Write timeout` | the bridge got stuck behind the hub (seen on a CH9102) | unplug, wait 5 s and plug it directly into the PC |
 | The native USB shows under *Other ports* | the firmware uses USB OTG | normal; to test it, flash firmware without OTG |
 | The S3 demo's serial monitor shows `SHA-256 comparison failed … Attempting to boot anyway` | the factory demo bootloader has a stale hash | not the tester: it also appears on RST; the board works |
 | `WSL1 is not supported` | WSL1 has no USB devices | use Windows directly, or WSL2 with `usbipd-win` |

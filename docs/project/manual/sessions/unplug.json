@@ -1,0 +1,193 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-11-29T17:28:10Z",
+    "host_version": "0.0.1",
+    "note": "ESP32 DevKit V1, cable pulled mid-run",
+    "port": null,
+    "run": true
+  },
+  "ports": [
+    {
+      "name": "COM8",
+      "usb": {
+        "vid": "1A86",
+        "pid": "55D4",
+        "serial": "5B53015981",
+        "manufacturer": "wch.cn",
+        "product": "USB-Enhanced-SERIAL CH9102 (COM8)",
+        "interface": null
+      }
+    }
+  ],
+  "identified": [
+    {
+      "result": "found",
+      "port": {
+        "name": "COM8",
+        "usb": {
+          "vid": "1A86",
+          "pid": "55D4",
+          "serial": "5B53015981",
+          "manufacturer": "wch.cn",
+          "product": "USB-Enhanced-SERIAL CH9102 (COM8)",
+          "interface": null
+        }
+      },
+      "mac": "1c:c3:ab:d2:2a:18",
+      "chip": "esp32",
+      "reset": {
+        "done": true,
+        "reason": null
+      }
+    }
+  ],
+  "report": {
+    "board": {
+      "chip": {
+        "description": null,
+        "name": "ESP32",
+        "revision": null,
+        "target": "esp32"
+      },
+      "mac": "1c:c3:ab:d2:2a:18",
+      "ports": [
+        {
+          "bridge_model": "CH9102",
+          "kind": "bridge",
+          "pid": "55D4",
+          "primary": true,
+          "usb_serial": "5B53015981",
+          "vid": "1A86"
+        }
+      ]
+    },
+    "hard_reset": {
+      "done": false,
+      "reason": "port disconnected"
+    },
+    "schema_version": 1,
+    "summary": {
+      "failed": 1,
+      "passed": 0,
+      "skipped": 10,
+      "total": 11
+    },
+    "tests": [
+      {
+        "duration_ms": 2493,
+        "expected": "1c:c3:ab:d2:2a:18",
+        "finding": null,
+        "name": "uart-bridge",
+        "read": null,
+        "reason": "sync failed: port disconnected",
+        "state": "fail",
+        "suite": "port"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "usb-serial-jtag",
+        "read": null,
+        "reason": "chip has no USB-Serial/JTAG; JTAG needs an external probe (GPIO12-15)",
+        "state": "skip",
+        "suite": "port"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "chip-identity",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "revision",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "crystal",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "mac-efuse-reg",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "package",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "psram",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "embedded-flash",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "jedec-id",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "flash"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "size",
+        "read": null,
+        "reason": "not run: port/uart-bridge failed",
+        "state": "skip",
+        "suite": "flash"
+      }
+    ],
+    "tool": {
+      "name": "devkit-tester",
+      "version": "0.0.1"
+    }
+  }
+}
