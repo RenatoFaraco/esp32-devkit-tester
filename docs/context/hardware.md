@@ -8,11 +8,11 @@
 
 | Chip | Placa (modelo exato) | Núcleo | Rádios (datasheet) | USB-Serial/JTAG | Portas na placa | Flash / PSRAM | Revisão | Conferido em |
 |------|----------------------|--------|--------------------|-----------------|-----------------|---------------|---------|--------------|
-| ESP32 | ESP32 DevKit V1, chip ESP32-D0WD-V3 (pacote 1) | Xtensa LX6 ×2 | Wi-Fi 4, BT clássico + BLE | não (JTAG só com sonda externa, GPIO12–15) | 1 UART via CH9102 (`1A86:55D4`) | 4 MB externa (JEDEC `5E` `4016`), sem PSRAM (D0WD) | v3.1 | 2026-11-26 (parte 1) |
-| ESP32-C3 | DevKit ESP32-C3 (modelo exato a confirmar), chip ESP32-C3 QFN32 com flash embutida (eFuse: 4 MB, XMC, 105 °C → provável ESP32-C3FH4) | RISC-V ×1 | Wi-Fi 4, BLE 5 | sim | UART via CH340K (`1A86:7522`); USB nativo na placa, não conectado na parte 1 | 4 MB embutida (JEDEC `46` `4016`), sem PSRAM | v0.4 | 2026-11-26 (parte 1) |
+| ESP32 | ESP32 DevKit V1, chip ESP32-D0WD-V3 (pacote 1) | Xtensa LX6 ×2 | Wi-Fi 4, BT clássico + BLE | não (JTAG só com sonda externa, GPIO12–15) | 1 UART via CH9102 (`1A86:55D4`) | 4 MB externa (JEDEC `5E` `4016`), sem PSRAM (D0WD) | v3.1 | 2026-11-26 (parte 1) · 2026-11-28 (parte 2) |
+| ESP32-C3 | DevKit ESP32-C3 (modelo exato a confirmar), chip ESP32-C3 QFN32 com flash embutida (eFuse: 4 MB, XMC, 105 °C → provável ESP32-C3FH4) | RISC-V ×1 | Wi-Fi 4, BLE 5 | sim | UART via CH340K (`1A86:7522`) + USB nativo (`303A:1001`); há **duas** C3 na bancada (ver resultados) | 4 MB embutida (JEDEC `46` `4016`), sem PSRAM | v0.4 | 2026-11-26 (parte 1) · 2026-11-28 (parte 2) |
 | ESP32-C5 | a caminho | RISC-V ×1 | Wi-Fi 6 2,4/5 GHz, BLE 5, 802.15.4 | sim | a preencher | a preencher | — | — |
-| ESP32-C6 | DevKit ESP32-C6 (modelo exato a confirmar), chip ESP32-C6 QFN40 sem flash embutida | RISC-V HP + LP | Wi-Fi 6 2,4 GHz, BLE 5, 802.15.4 | sim | USB nativo (`303A:1001`); UART da placa não conectada na parte 1 | 16 MB externa (JEDEC `68` `4018`), sem PSRAM | v0.2 | 2026-11-26 (parte 1) |
-| ESP32-S3 | DevKit ESP32-S3 (modelo exato a confirmar), chip ESP32-S3 QFN56 com PSRAM embutida (eFuse: 8 MB, AP 3,3 V, 85 °C → provável ESP32-S3R8) | Xtensa LX7 ×2 | Wi-Fi 4, BLE 5 | sim (+ USB OTG) | UART via CH343 (`1A86:55D3`); USB nativo na placa, não conectado na parte 1 | 16 MB externa quad 3,3 V (JEDEC `68` `4018`), PSRAM 8 MB embutida | v0.2 | 2026-11-26 (parte 1) |
+| ESP32-C6 | DevKit ESP32-C6 (modelo exato a confirmar), chip ESP32-C6 QFN40 sem flash embutida | RISC-V HP + LP | Wi-Fi 6 2,4 GHz, BLE 5, 802.15.4 | sim | UART via CH343 (`1A86:55D3`) + USB nativo (`303A:1001`) | 16 MB externa (JEDEC `68` `4018`), sem PSRAM | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
+| ESP32-S3 | DevKit ESP32-S3 (modelo exato a confirmar), chip ESP32-S3 QFN56 com PSRAM embutida (eFuse: 8 MB, AP 3,3 V, 85 °C → provável ESP32-S3R8) | Xtensa LX7 ×2 | Wi-Fi 4, BLE 5 | sim (+ USB OTG) | UART via CH343 (`1A86:55D3`) + USB nativo; com o firmware de demonstração a USB aparece como OTG (`303A:4001`) | 16 MB externa quad 3,3 V (JEDEC `68` `4018`), PSRAM 8 MB embutida | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-P4 | a caminho | RISC-V ×2 (HP) | nenhum no chip (DevKits usam um coprocessador de rádio) | sim (+ USB OTG HS) | a preencher | a preencher | — | — |
 | ESP32-H2 | não comprada | RISC-V ×1 | BLE 5, 802.15.4 (sem Wi-Fi) | sim | a preencher | a preencher | — | — |
 
@@ -38,6 +38,70 @@ preencher a linha (citar a fonte na issue de bring-up).
 | `0403:6010` | FTDI FT2232 | ESP-Prog: um canal JTAG + um canal UART |
 
 Conferir cada linha com o Gerenciador de Dispositivos ao fazer o bring-up.
+
+## Resultados da bancada (parte 2 do bring-up, issue #59)
+
+O `devkit-tester` rodado em cada placa e comparado com a referência da parte 1 (`esptool`
+v4.12.dev1, fixtures em `host/tests/fixtures/`). Windows 11, host da `main` de 2026-11-27/28. Em
+todas: chip e revisão iguais aos do `esptool chip_id` (critério 1 do PRD), ficha (aba Board)
+conferida e a placa de volta ao firmware dela no fim (`✓ board back to its app`). A placa sai
+como entrou: prova de hash da flash na seção seguinte.
+
+### ESP32 — DevKit V1 (`1c:c3:ab:d2:25:b4`), issue #26
+- **Portas:** só a ponte CH9102 (`1A86:55D4`); o chip não tem USB nativa.
+- **Resultado:** 10 passed, 1 skipped (`usb-serial-jtag`: "chip has no USB-Serial/JTAG; JTAG needs
+  an external probe (GPIO12-15)", critério 2).
+- **Lido:** ESP32-D0WD-V3 v3.1, pacote 1, cristal 40 MHz, flash `0x5E4016` 4 MB externa, sem PSRAM;
+  identidade pelo registrador mágico `0x40001000 = 0x00F01D83` em 3 ms (o host não pergunta
+  `GET_SECURITY_INFO`, que este ROM não tem).
+- **Armadilhas:** o `uart-bridge` leva ~6,4 s (o `detect_chip` do espflash ainda espera ~3 s pelo
+  `GET_SECURITY_INFO`, e o auto-reset do DevKit V1 pede algumas tentativas); logo depois de plugar,
+  a identificação pode dar timeout — o host tenta duas vezes (#58).
+
+### ESP32-C3 — bring-up (`80:53:e0:0a:5d:70`), issue #27
+- **Portas:** ponte CH340K (COM10); a USB nativa desta placa tem **mau contato** (conecta e
+  desconecta sozinha) e ficou desligada.
+- **Resultado (2026-11-28, `--no-tui --port COM10`):** 10 passed, 1 skipped (`usb-serial-jtag`:
+  "native USB not connected on this board").
+- **Lido:** v0.4, pacote 0, cristal 40 MHz, flash embutida 4 MB XMC (`0x464016`), sem PSRAM — igual
+  à parte 1. Flash praticamente vazia (24 bytes ≠ `0xFF`): foi a placa da prova do critério 4.
+
+### ESP32-C3 — do esp32-logcat (`80:53:e0:0a:5d:ac`)
+- **Portas:** ponte CH340K + USB nativa (`303A:1001`, serial `80:53:E0:0A:5D:AC`); a COM mudou de
+  COM10 para COM5 entre sessões, sem efeito no testador.
+- **Resultado:** **11/11**, com as duas portas agrupadas numa placa (critério 2). Mesmo chip,
+  revisão e flash da outra C3; outra placa (MAC diferente), nunca misturada com ela.
+- **Com um monitor na ponte (esp32-logcat):** a identificação da ponte falha "port busy" e a placa
+  é testada só pela nativa, 10/10 (#69). Com a ponte já identificada e ocupada depois, as suítes
+  rodam pela nativa (fallback, ADR-008 §5).
+- **Armadilhas:** o CH340K reporta número de série falso (`"6"`), descartado; o firmware do
+  esp32-logcat **grava o log na flash** a cada boot (não serve para a prova de hash); o reset do
+  teste pela nativa aparece no monitor como restart (`reason=USB`).
+
+### ESP32-C6 (`e8:f6:0a:f7:ff:d4`), issue #29
+- **Portas:** ponte CH343 (`1A86:55D3`) + USB nativa (`303A:1001`), agrupadas numa placa (critério 2).
+- **Resultado:** **11/11** (5/5 execuções seguidas em 2026-11-27); sessão `c6_both` do manual.
+- **Lido:** v0.2, pacote 0, cristal 40 MHz, flash externa 16 MB `0x684018`, sem PSRAM; ROM id 13.
+- **Armadilhas:** a nativa re-enumera < 2 s depois de qualquer hard reset (inclusive pela ponte);
+  atrás de hub, depois de desplugar outra placa do mesmo hub, a nativa travou (`ERROR_GEN_FAILURE`
+  e timeout em todo sync) até desligar e religar os cabos (#65); o firmware de exemplo foi gerado
+  para 2 MB numa flash de 16 MB (o próprio app avisa `Detected size(16384k) larger than the size in
+  the binary image header(2048k)`).
+
+### ESP32-S3 (`10:51:db:84:14:0c`), issue #30
+- **Portas:** ponte CH343 (`1A86:55D3`). A USB da placa, com o firmware de demonstração, é o **USB
+  OTG do app** (TinyUSB, `303A:4001`, serial `123456`): listada em *Other ports*, nunca aberta.
+- **Resultado:** 10 passed, 1 skipped (`usb-serial-jtag`: "native USB not connected on this board").
+- **Lido:** v0.2, pacote 0, cristal 40 MHz, flash externa 16 MB quad 3,3 V `0x684018`, PSRAM 8 MB no
+  encapsulamento (AP 3,3 V); ROM id 9.
+- **Armadilhas:** o seletor de PHY dos GPIO19/20 está com o OTG enquanto a demo roda (com um
+  firmware sem OTG a porta volta a ser `303A:1001`); o bootloader da demo tem o hash anexado
+  desatualizado (`SHA-256 comparison failed … Attempting to boot anyway`), presente também
+  apertando RST sem o testador — não é o testador. A segunda S3 do dono, com a mesma demo, mostra os
+  mesmos dois sintomas.
+
+### ESP32-C5 e ESP32-P4 (#28, #31)
+Placas a caminho: parte 1 e parte 2 quando chegarem.
 
 ## Prova: o testador não grava na flash (critério 4, issue #32)
 
