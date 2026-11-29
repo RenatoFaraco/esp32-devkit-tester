@@ -109,6 +109,13 @@ como entrou: prova de hash da flash na seção seguinte.
 ### ESP32-C5 e ESP32-P4 (#28, #31)
 Placas a caminho: parte 1 e parte 2 quando chegarem.
 
+### Placa desplugada no meio do teste (critério 3)
+ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`
+FAIL "sync failed: port disconnected", os outros 10 `not run`, e o rodapé `✕ board not back to its
+app — port disconnected` (corrigido no PR #74; antes dizia "back to its app"). Sessão gravada em
+`docs/project/manual/sessions/unplug.json` (imagem no manual, §3.4); a TUI seguir respondendo é
+coberto por teste (`host/src/ui/tests.rs`).
+
 ## Prova: o testador não grava na flash (critério 4, issue #32)
 
 Feita em 2026-11-28, Windows 11, `esptool.py v4.12.dev1` (ESP-IDF v5.5.2), host na `main` depois
@@ -124,7 +131,9 @@ gravar nela por conta própria.
 | Teste | `host\target\debug\devkit-tester.exe --no-tui --port COM10` → 10 passed, 1 skipped (`usb-serial-jtag`: nativa desligada), código 0, `board back to its app` | — |
 | Depois | idem → `after.bin` | **idêntico** |
 
-Os dois controles iguais mostram que só ligar e resetar a placa não muda a flash; o terceiro, igual
+Feita com o host depois do PR #69; os PRs #70–#74 mudaram o runner (fallback de porta, retentativas,
+estado do reset) mas nenhuma chamada ao espflash — a guarda `host/tests/read_only.rs` continua
+verde. Os dois controles iguais mostram que só ligar e resetar a placa não muda a flash; o terceiro, igual
 aos dois, mostra que o testador também não muda. Hash com `Get-FileHash -Algorithm SHA256`. Para
 repetir em outra placa, escolha uma cujo firmware **não grave na flash** ao bootar (o do
 esp32-logcat grava o log na flash e não serve) e faça sempre os dois controles antes.

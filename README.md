@@ -4,31 +4,29 @@
 chip alive, do the UART and JTAG ports work, do the eFuses, flash and PSRAM match what the
 board claims, and what exactly is on it.
 
-> **Status:** v0.0.1 — foundation (host TUI skeleton, firmware build for ESP32, ESP32-C3,
-> ESP32-C6 and ESP32-S3, CI). v0.1 (board identification) in progress. See the
-> [roadmap](docs/project/ROADMAP.md).
+> **Status:** v0.1.0 — identifies the board through the chip's ROM bootloader and tests every
+> port, read-only, with a Jest-style report, a board sheet and `--no-tui`/`--json` for scripts.
+> On-target memory/flash/CPU tests come in v0.2. See the [roadmap](docs/project/ROADMAP.md) and
+> the [user manual](docs/project/MANUAL.en.md).
 
-```
- PASS  port      USB-Serial/JTAG 303A:1001 · CH343 bridge                 (40 ms)
- PASS  rom       ESP32-C6 rev v0.1 · 40 MHz crystal · sync @115200        (12 ms)
- PASS  efuse     MAC 40:4c:ca:xx:xx:xx · package QFN40                    (18 ms)
- PASS  flash     JEDEC C84017 · 8 MB                                      (25 ms)
- SKIP  psram     not present in eFuse
-Tests: 4 passed, 1 skipped, 5 total
-```
-*(mockup — real capture coming with v0.1)*
+![devkit-tester report on an ESP32-C6](docs/project/manual/img/c6_both_report.svg)
+
+*Real output: an ESP32-C6 tested through its CH343 bridge and its native USB-Serial/JTAG port.*
 
 ## Supported chips
 
 | Chip | Identify (v0.1) | On-target tests (v0.2) | JTAG (v0.3) |
 |------|:---:|:---:|:---:|
-| ESP32 | planned | planned | external probe |
-| ESP32-C3 | planned | planned | built-in USB |
-| ESP32-C5 | planned | planned | built-in USB |
-| ESP32-C6 | planned | planned | built-in USB |
-| ESP32-S3 | planned | planned | built-in USB |
-| ESP32-P4 | planned | planned | built-in USB |
-| ESP32-H2 | planned | planned | built-in USB |
+| ESP32 | ✅ validated | planned | external probe |
+| ESP32-C3 | ✅ validated | planned | built-in USB |
+| ESP32-C5 | in the chip table, bench validation in 0.1.1 | planned | built-in USB |
+| ESP32-C6 | ✅ validated | planned | built-in USB |
+| ESP32-S3 | ✅ validated | planned | built-in USB |
+| ESP32-P4 | in the chip table, bench validation in 0.1.1 | planned | built-in USB |
+| ESP32-H2 | in the chip table, bench validation in 0.1.1 | planned | built-in USB |
+
+"Validated" means the report matches `esptool` on a real board of that family
+([bench results](docs/context/hardware.md)).
 
 ## How it works
 
@@ -37,15 +35,15 @@ Tests: 4 passed, 1 skipped, 5 total
   [espflash](https://github.com/esp-rs/espflash) and shows the results. Windows (PowerShell) first; WSL2, Linux and macOS are planned.
 - **Test firmware (C, ESP-IDF):** from v0.2, a small firmware per chip runs memory, flash and
   CPU tests on the board itself and streams the results back.
-- **Non-destructive by default:** v0.1 only reads. Writing the test firmware always asks first.
+- **Non-destructive by default:** v0.1 only reads, and every board goes back to its own
+  firmware at the end; a full-flash hash is identical before and after a run. From v0.2, the test
+  firmware will always ask first and leave the flash as it was.
 
 ## Usage
 
 The **user manual** walks through every screen with real bench screenshots, the `--no-tui` /
 `--json` modes for scripts and CI, and what each result means:
 [English](docs/project/MANUAL.en.md) · [Português](docs/project/MANUAL.md).
-
-![devkit-tester report](docs/project/manual/img/c6_both_report.svg)
 
 ## Building from source
 

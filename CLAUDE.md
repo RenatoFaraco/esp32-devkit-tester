@@ -6,7 +6,8 @@ memória) e mostra as características da placa. Ferramenta irmã do
 [esp32-logcat](https://github.com/RenatoFaraco/esp32-logcat), com o mesmo jeito de trabalhar.
 
 Antes de qualquer tarefa de implementação, leia o PRD da versão corrente (ver `docs/README.md`;
-hoje `docs/context/prd/v0.1-identify.md`) e os ADRs que ele cita.
+hoje `docs/context/prd/v0.2-on-target-tests.md`; a v0.1 foi entregue em `v0.1.0`) e os ADRs que
+ele cita.
 
 ## Sobre o dono
 Renato: engenheiro eletricista, 8 anos de firmware C/C++ no ESP32 (ESP-IDF/FreeRTOS), Rust em
@@ -38,7 +39,7 @@ Português nas explicações e em `docs/`; código, nomes, commits e issues em i
   C5 e P4 a caminho; H2 ainda não comprada. O número da COM muda de máquina para máquina: **nunca fixar porta** em código
   ou config versionada; o host identifica portas por VID:PID.
 
-## Estrutura (o M0 entregou o esqueleto; `components/`, `spec/` e `tests/fixtures/` vêm no M1/M2)
+## Estrutura (M0: esqueleto; M1/v0.1.0: host completo, spec do `--json`, manual; `components/` vem no M2)
 ```
 esp32-devkit-tester/
 ├── CLAUDE.md
@@ -49,11 +50,12 @@ esp32-devkit-tester/
 │   ├── agents/               subagentes (ver "Subagentes")
 │   └── settings.json         permissões dos comandos de teste
 ├── docs/                     índice em docs/README.md
-│   ├── project/              como trabalhamos: CONVENTIONS, ROADMAP, GITHUB (metadados/SEO), SETUP
+│   ├── project/              como trabalhamos: CONVENTIONS, ROADMAP, GITHUB (metadados/SEO), SETUP,
+│   │                         MANUAL(.en).md + manual/ (sessões reais da bancada → img/*.svg)
 │   └── context/              o que o sistema é e por quê
-│       ├── prd/              um PRD por versão (v0.1 corrente; os demais em rascunho)
+│       ├── prd/              um PRD por versão (v0.1 entregue, v0.2 corrente; os demais em rascunho)
 │       ├── decisions/        ADRs curtos (um por arquivo)
-│       ├── spec/             contratos no fio (protocolo de resultados, a partir da v0.2)
+│       ├── spec/             contratos: report-json.md (o `--json`, v0.1); protocolo de resultados (v0.2)
 │       └── hardware.md       placas reais: chip, portas, VID:PID, armadilhas
 ├── firmware/                 projeto ESP-IDF em C: um build por chip (`build-<alvo>/`)
 │   ├── CMakeLists.txt        guarda da versão do IDF (≥ 5.5.2)
@@ -61,8 +63,10 @@ esp32-devkit-tester/
 │   ├── components/dkt_*/     testes on-target (Unity) e o emissor de resultados
 │   └── sdkconfig.defaults[.<target>]
 ├── host/                     workspace Cargo: crate `esp32-devkit-tester`, binário `devkit-tester`
-│   ├── src/                  platform/transport → probe → runner → report → ui (ratatui)
-│   └── tests/                layering.rs (guardas de camada); fixtures/ a partir do M1
+│   ├── src/                  platform/transport → probe → runner → report → ui (ratatui); chips (dado puro)
+│   ├── examples/             probe_port, test_board (bancada); record_session, manual_screenshots (manual)
+│   └── tests/                layering.rs, read_only.rs, usb_table.rs, manual_images.rs (guardas);
+│                             real_probe.rs (ignorado, precisa de placa); fixtures/ (fatos por chip)
 └── scripts/                  github_bootstrap.py (labels, milestones, issues), Enable-Idf.ps1
 ```
 

@@ -1,5 +1,5 @@
 # ADR-011: Costura de teste acima do espflash e concorrência do host
-- Status: proposta
+- Status: aceita (implementada e validada na bancada na v0.1.0, 2026-11-29)
 - Data: 2026-11-26
 
 ## Contexto
