@@ -30,8 +30,10 @@ toca o que sai pela serial.
    alinhados, `volatile` onde o compilador poderia otimizar a leitura, cache considerado
    (PSRAM passa pelo cache/MMU: escrever, invalidar/escrever de volta, ler). Nunca testar a
    região onde estão a stack e o heap da própria tarefa.
-3. **Flash:** só a partição `scratch` declarada em `partitions.csv`; apagar antes de escrever,
-   respeitar setor (4 KB), conferir com leitura; nada fora dela.
+3. **Flash (ADR-012):** o firmware de teste roda só na RAM (`CONFIG_APP_BUILD_TYPE_RAM`) e não
+   grava a flash, exceto o setor de 4 KiB em branco que o host indica no `run flash-sector=`:
+   conferir que está todo `0xFF`, programar, ler de volta, apagar. Nunca o registrador de status
+   da flash (`bootloader_flash_unlock` substituído por versão que só lê), nunca eFuse.
 4. **ISR:** nada de `ESP_LOGx`, `printf`, malloc, mutex ou fila com timeout; `IRAM_ATTR` no que
    roda com cache desligado.
 5. **FreeRTOS:** watchdog alimentado em testes longos; stack justificada
@@ -41,7 +43,7 @@ toca o que sai pela serial.
 7. `esp_err_t` sempre checado; recursos liberados nos caminhos de erro.
 
 ## Modo revisão (quando o pedido disser "revise")
-Só leitura. Responda com 🔴 Crítico (corrompe memória, trava, grava fora do `scratch`, quebra o
+Só leitura. Responda com 🔴 Crítico (corrompe memória, trava, grava fora do setor indicado pelo host, quebra o
 protocolo), 🟡 Risco (borda, chip específico, suposição não documentada) e 🟢 OK (uma linha por
 área). Cada item: `arquivo:linha`, cenário concreto e correção em 1–2 linhas.
 

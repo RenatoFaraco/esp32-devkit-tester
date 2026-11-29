@@ -136,6 +136,13 @@ sumiu, timeout) já é `fail` em algum teste; aqui só se informa em que estado 
 
 ## 4. Catálogo de testes da v0.1
 
+> **v0.2 (aditivo, `schema_version` continua 1):** suítes novas `load`, `mem`, `cpu`, `clock`, e
+> quatro testes novos na `flash` (`pending-restore`, `jedec-from-app`, `read-crosscheck`,
+> `blank-sector-write`). Catálogo, regras e formatos de `expected`/`read` em
+> [`result-protocol.md`](result-protocol.md) §8–§9. Nos testes executados pelo firmware, `reason`
+> de `fail`/`skip` pode trazer o `msg` da placa, sanitizado como texto da placa (§5.1, 128
+> caracteres); continua ASCII imprimível.
+
 O par `suite/name` identifica o teste. O catálogo é do binário (`tool.version`), não do schema:
 somar testes é aditivo; renomear ou remover um teste sai no `CHANGELOG.md` como mudança
 incompatível, sem trocar `schema_version` (§7, D6). Os nomes abaixo valem para H3–H5; se a

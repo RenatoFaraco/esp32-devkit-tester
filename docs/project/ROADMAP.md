@@ -43,7 +43,20 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 - **Pronto quando:** critério 1 do PRD v0.1 vale também para C5 e P4 → **release `v0.1.1`**.
 
 ## M2 · Testes na placa 🔌 — `v0.2.0` · [PRD](../context/prd/v0.2-on-target-tests.md)
-Detalhar quando o PRD virar corrente (ADR-005 → spec do protocolo primeiro).
+Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como único ponto de escrita
+(ADR-012). Protocolo `@DKT1` (ADR-005, [`result-protocol.md`](../context/spec/result-protocol.md)).
+- [x] ADR-012, ADR-005 revisto, spec do protocolo e PRD detalhado
+- [ ] Spikes: imagem RAM nos 4 alvos (fw) e carga/MD5/baud pelo ROM no espflash (host)
+- [ ] Protocolo: parser `@DKT1` no host; emissor `dkt_report` no firmware
+- [ ] Sessão na placa (carga, console, handshake) e catálogo v0.2 no runner/report e no `--json`
+- [ ] Consentimento (tudo / só RAM / só ROM), `--yes`, `--no-flash-write`, progresso
+- [ ] Suítes `mem` (SRAM/PSRAM March C-), `cpu`, `clock`; flash só leitura
+- [ ] Portões de segurança (SDM, Secure Boot, flash cifrada) e campo `ram_image` na tabela
+- [ ] Diário de restauração, restauração pendente, `--forget-restore`; teste de escrita no setor
+      em branco com injeção de falha
+- [ ] Recuperar a USB-Serial/JTAG travada pelo reset EN da ponte (#73)
+- [ ] Bancada: critérios do PRD v0.2 em `hardware.md`; manual, `CHANGELOG.md`
+- **Pronto quando:** critérios de aceite do PRD v0.2 → **release `v0.2.0`**.
 
 ## M3 · JTAG 🔌 — `v0.3.0` · [PRD](../context/prd/v0.3-jtag.md)
 Detalhar quando o PRD virar corrente (ADR-006 primeiro).
