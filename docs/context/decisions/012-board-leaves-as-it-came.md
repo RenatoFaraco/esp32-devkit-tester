@@ -1,6 +1,8 @@
 # ADR-012: "A placa sai como entrou" na v0.2 — firmware de teste só na RAM, um setor em branco como único ponto de escrita
 - Status: proposta
-- Data: 2026-11-29
+- Data: 2026-11-29 · revista em 2026-11-30 (restauração pendente só do que é provadamente nosso,
+  diário ilegível, limites do setor no firmware; caso de segurança em
+  [`flash-safety.md`](../flash-safety.md))
 - Refina: ADR-003 (não destrutivo) e ADR-009 (lista fechada do que o host faz com a placa)
 
 ## Contexto
@@ -102,9 +104,12 @@ escrever, e confere pelo ROM depois.
 **Opção (c).** Em ordem de execução, o que o host faz numa execução v0.2:
 
 1. **Diário pendente primeiro.** Se existe diário para o MAC desta placa (identidade, ADR-008),
-   antes de qualquer suíte: `SPI_FLASH_MD5` do setor; em branco → diário apagado; senão
-   `FLASH_BEGIN/DATA/END` com 4096 × `0xFF` no setor, confere pelo MD5, apaga o diário. Vira o teste
-   `flash/pending-restore` (spec `result-protocol.md` §8). Falhou → nenhum teste na placa roda.
+   antes de qualquer suíte: `SPI_FLASH_MD5` do setor, e o host **só restaura o que prova ser
+   dele** (refinamento de 2026-11-30, ver "Restauração pendente" abaixo): em branco → diário
+   apagado; igual ao padrão do teste (`pattern_md5`) → `FLASH_BEGIN/DATA/END` com 4096 × `0xFF`,
+   confere pelo MD5, apaga o diário; qualquer outro conteúdo → **não toca** no setor e mantém o
+   diário. Vira o teste `flash/pending-restore` (spec `result-protocol.md` §8). Falhou → nenhum teste
+   na placa roda.
 2. Suítes da v0.1 pelo ROM, como hoje (ADR-009).
 3. **Portões, todos dado, nunca `if chip`:** consentimento (PRD H3); *Secure Download Mode*
    (sem `MEM_*` → tudo o que roda na placa é SKIP com motivo); Secure Boot ou flash cifrada lidos
@@ -120,18 +125,60 @@ escrever, e confere pelo ROM depois.
    re-enumera e o mesmo handle lê o console.
 7. Console: protocolo do ADR-005 (`hello` → `run` com o setor → resultados → `done`).
 8. **Pós-verificação** (só se o teste de escrita rodou): reset para o ROM, `SPI_FLASH_MD5` do setor
-   = em branco → diário apagado; senão restaura como no passo 1. O código de recuperação roda em
-   toda execução com escrita, então não é código morto.
+   = em branco → diário apagado; senão restaura (4096 × `0xFF`, confere pelo MD5). Aqui o host
+   restaura **qualquer** conteúdo, inclusive um padrão pela metade: entre a busca do setor em branco
+   e este reset para o ROM só rodou a nossa imagem RAM — o app do usuário não subiu. O código de
+   recuperação roda em toda execução com escrita, então não é código morto.
 9. Hard reset de volta à aplicação (ADR-009 §4). A RAM é descartada.
 
 Ctrl+C: a flag de cancelamento (ADR-011 §5) não interrompe a janela de escrita; o host espera o
-`test` de `flash/blank-sector-write` (teto: o timeout do teste) antes do reset. Só cabo puxado,
-falta de energia ou o host morto deixam a janela aberta — e o diário cobre os três.
+`test` de `flash/blank-sector-write` (teto: o timeout do teste) antes do reset. Uma restauração
+(passos 1 e 8) também é janela de escrita e também não é interrompida. Só cabo puxado, falta de
+energia ou o host morto deixam a janela aberta — e o diário cobre os três.
+
+### Restauração pendente: só o que é provadamente nosso (2026-11-30)
+Entre a interrupção e a próxima execução, **o app do usuário pode ter rodado** (a placa religada
+dá boot normal) e a placa pode ter sido regravada (`idf.py flash`). Um setor que estava em branco
+pode ser espaço livre de um sistema de arquivos (FAT, LittleFS, SPIFFS) ou de uma NVS no fim da
+flash; se o app gravou nele depois da interrupção, apagar o setor apagaria **dado do usuário**. O
+diário diz "eu sujei o setor X", não "o que está lá agora é sujeira minha". Por isso, na próxima
+conexão, o host decide pelo conteúdo do setor, medido pelo `SPI_FLASH_MD5` do ROM (sem ler dados):
+
+| Conteúdo do setor | Ação | `flash/pending-restore` |
+|-------------------|------|-------------------------|
+| em branco (`expected_md5`) | apaga o diário | `pass` "sector 0x… already blank" |
+| exatamente o padrão do teste (`pattern_md5`) | restaura, confere, apaga o diário | `pass` "sector 0x… restored" |
+| qualquer outro | **não toca**, mantém o diário | `fail` "sector 0x… changed since the interrupted run: left untouched (…)" |
+
+- O padrão é determinístico (spec `result-protocol.md` §8: página par `0x55`, ímpar `0xAA`), então
+  "igual ao padrão" é prova prática de que ninguém escreveu no setor depois de nós: qualquer gravação
+  ou apagamento parcial muda o MD5.
+- O caso "outro conteúdo" (interrupção no meio da programação, app do usuário que adotou o setor,
+  placa regravada) pede decisão humana: a mensagem dá o endereço, diz que a ferramenta não apagou
+  nada e aponta `--forget-restore <mac>`. O testador **nunca** apaga um setor nesse estado; se o
+  usuário souber que o setor não é usado, apagar é decisão dele, com a ferramenta dele.
+- Considerado e descartado: guardar também o MD5 de `[0, R)` para detectar placa regravada. A NVS
+  padrão (`0x9000`) fica dentro de `[0, R)` e o app costuma gravá-la a cada boot: daria falso
+  alarme justamente no caso normal, sem proteger nada que o MD5 do setor já não proteja.
+- **Consentimento:** a restauração pendente roda em qualquer escolha da tela de consentimento,
+  em `--no-tui` com ou sem `--yes` e com `--no-flash-write`. Não é escalada: ela só completa uma
+  operação que o usuário já autorizou, devolve o setor ao estado em que ele o deixou, e só depois
+  da prova acima. A tela de consentimento a anuncia (PRD H3) e o `--help` de `--no-flash-write` diz
+  isso.
+- **Portões valem também aqui:** Secure Download Mode (sem `SPI_FLASH_MD5`, não dá para provar),
+  flash cifrada ou Secure Boot ligados depois da interrupção, chip detectado diferente do `target`
+  do diário, setor fora da flash detectada ou fora dos últimos 256 KiB → `fail` com o motivo,
+  setor intocado, diário mantido.
+- **Diário ilegível** (JSON inválido, `journal_version` desconhecida, `mac` interno diferente do
+  nome do arquivo, campo faltando): mesmo tratamento — `fail` "restore journal unreadable (<motivo>)",
+  nada roda na placa, diário mantido. Nunca é apagado nem reescrito sozinho.
 
 ### Diário de restauração (formato do host, versionado)
 Um arquivo JSON por placa, `<estado>/esp32-devkit-tester/restore/<mac sem ":">.json`, com
 `journal_version: 1`, `mac`, `target`, `sector` (endereço), `len` (4096), `expected_md5` (MD5 de
-4096 × `0xFF`), `tool_version`, `created` (UTC). Nada da flash do usuário, nenhuma porta (ADR-007).
+4096 × `0xFF`), `pattern_md5` (MD5 do padrão do teste, para o diário continuar válido mesmo que o
+padrão mude numa versão futura), `tool_version`, `created` (UTC). Nada da flash do usuário, nenhuma
+porta (ADR-007).
 `<estado>` vem do módulo `platform`: Windows `%LOCALAPPDATA%`; Linux `$XDG_STATE_HOME` ou
 `~/.local/state`; macOS `~/Library/Application Support`. Sem crate nova (três ramos `#[cfg]` com
 variáveis de ambiente). Não deu para gravar o diário → `flash/blank-sector-write` é SKIP ("cannot
@@ -144,7 +191,9 @@ record the restore journal"), nunca escrita sem diário.
 - `bootloader_flash_unlock()` substituído por uma versão que **só lê** o registrador de status (o
   `weak` do IDF permite): o firmware nunca escreve o status da flash.
 - `esp_flash_write`/`esp_flash_erase_region` só em `dkt_flash`, só no endereço recebido no `run`,
-  só depois de confirmar que o setor está em branco. Nada de `nvs_*`, `esp_partition_write`,
+  só depois de confirmar que o setor está em branco, e só se o endereço estiver alinhado a 4096 e
+  dentro dos últimos 256 KiB da flash que o próprio driver detectou (defesa em profundidade: o
+  firmware não confia só no host). Uma escrita por execução (o `run` repetido é ignorado). Nada de `nvs_*`, `esp_partition_write`,
   `esp_ota_*`, `esp_efuse_write_*`, `RTC_DATA_ATTR`/`RTC_NOINIT_ATTR`. Guarda de CI no estilo do
   `read_only.rs` sobre `firmware/components/`.
 

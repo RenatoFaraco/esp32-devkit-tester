@@ -28,7 +28,7 @@ Closes #
 - [ ] Commits follow Conventional Commits; each one builds and passes tests
 - [ ] Layers respected: only `ui` imports ratatui/crossterm; OS `cfg` only in `platform`
 - [ ] Bytes from the board are untrusted: no panic, no raw escape sequences in the terminal
-- [ ] Non-destructive: nothing written outside the `scratch` partition; eFuses never written
+- [ ] Non-destructive (`docs/context/flash-safety.md`): test firmware in RAM only; no flash write outside the one blank sector of ADR-012; restore only what the tester provably wrote; eFuses never written
 - [ ] Chip differences are data (`chips` table / `SOC_*`), not `if chip ==`; not applicable → SKIP with reason
 - [ ] No fixed port names (`COMx`, `ttyACMx`) in code or versioned config
 - [ ] Contract changed → spec in `docs/context/spec/`, host and firmware updated in this PR

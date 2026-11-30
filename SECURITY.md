@@ -32,11 +32,18 @@ What to expect:
 
 These are documented design decisions, not vulnerabilities:
 
-- **The tester talks to whatever is plugged in.** It resets the board, reads eFuses and (from
-  v0.2) writes a test firmware. Run it only on boards you own and whose flash you can lose.
+- **The tester talks to whatever is plugged in.** It resets the board and reads its eFuses and
+  flash ID. From v0.2, after confirmation, it loads a test firmware **into RAM only** and writes
+  and erases one flash sector that was already blank, then checks it is blank again
+  ([flash safety case](docs/context/flash-safety.md)). Run it on boards you own.
+- **Residual risk of an interrupted v0.2 run:** if the cable is pulled while that one sector is
+  being written, the sector stays dirty until the board is tested again on the same PC; a sector
+  that changed in between is left untouched for you to decide. This is documented behaviour.
 - **No authentication on the serial or JTAG link.** Anyone with USB access to the board can do
   what the tester does.
 
 In scope, among others: crashes or hangs of the host tool caused by bytes coming from a board
 (the board is untrusted input), terminal escape sequences from a board reaching your terminal,
-and the test firmware writing outside its scratch partition.
+any eFuse write, the tester writing anything to flash outside the one blank sector described
+above, a write without confirmation, a restore that erases a sector it cannot prove it wrote, and
+data from the board's flash being stored on the PC.

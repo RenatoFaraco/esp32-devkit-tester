@@ -56,6 +56,8 @@ esp32-devkit-tester/
 │       ├── prd/              um PRD por versão (v0.1 entregue, v0.2 corrente; os demais em rascunho)
 │       ├── decisions/        ADRs curtos (um por arquivo)
 │       ├── spec/             contratos: report-json.md (o `--json`, v0.1); protocolo de resultados (v0.2)
+│       ├── compatibility.md  matriz teste × chip (silício, testador, placa) e estados de capacidade
+│       ├── flash-safety.md   caso de segurança da flash: invariantes → controle → evidência
 │       └── hardware.md       placas reais: chip, portas, VID:PID, armadilhas
 ├── firmware/                 projeto ESP-IDF em C: um build por chip (`build-<alvo>/`)
 │   ├── CMakeLists.txt        guarda da versão do IDF (≥ 5.5.2)
@@ -77,7 +79,8 @@ esp32-devkit-tester/
 - **Não destrutivo por padrão.** A v0.1 só fala com o ROM bootloader e não grava nada (ADR-003).
   Na v0.2 o firmware de teste vai **só para a RAM** pelo ROM (sem stub), com confirmação na TUI;
   a única escrita na flash é um setor de 4 KiB que já estava em branco, com diário de restauração
-  no PC (ADR-012). eFuse nunca.
+  no PC (ADR-012). Restaurar só o que é provadamente nosso; na dúvida, não escrever. eFuse nunca.
+  Invariantes e evidências em `docs/context/flash-safety.md`.
 - **Capacidades por chip são dado, não `if`.** Host: uma tabela única (ADR-004). Firmware:
   macros `SOC_*` de `soc/soc_caps.h`, nunca `CONFIG_IDF_TARGET_*` espalhado.
 - **Teste que não se aplica é SKIP, não FAIL** (ex.: JTAG embutido no ESP32 original, Wi-Fi no H2).

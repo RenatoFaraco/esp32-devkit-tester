@@ -64,7 +64,7 @@ MILESTONES = [
     ),
     (
         "M2 · On-target tests (v0.2)",
-        "v0.2.0 — Test firmware (C/ESP-IDF, one build per chip) loaded only after explicit confirmation; on-target SRAM, PSRAM, flash (scratch partition only), CPU and timer tests in the same Jest-style report via a versioned result-line protocol (ADR-005).",
+        "v0.2.0 — Test firmware (C/ESP-IDF, one build per chip) loaded into RAM only, through the ROM and without the stub, after explicit confirmation; on-target SRAM, PSRAM, flash, CPU and clock tests in the same Jest-style report via the @DKT1 result-line protocol (ADR-005). The only flash write is one already-blank 4 KiB sector, with a restore journal on the PC (ADR-012).",
         "open",
     ),
     (

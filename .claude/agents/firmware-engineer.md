@@ -32,8 +32,11 @@ toca o que sai pela serial.
    região onde estão a stack e o heap da própria tarefa.
 3. **Flash (ADR-012):** o firmware de teste roda só na RAM (`CONFIG_APP_BUILD_TYPE_RAM`) e não
    grava a flash, exceto o setor de 4 KiB em branco que o host indica no `run flash-sector=`:
-   conferir que está todo `0xFF`, programar, ler de volta, apagar. Nunca o registrador de status
-   da flash (`bootloader_flash_unlock` substituído por versão que só lê), nunca eFuse.
+   revalidar o endereço (alinhado a 4096, dentro dos últimos 256 KiB da flash que o driver
+   detectou), conferir que está todo `0xFF`, programar o padrão da spec (§8: página par `0x55`,
+   ímpar `0xAA`), ler de volta, apagar, conferir `0xFF`; uma escrita por execução. Nunca o
+   registrador de status da flash (`bootloader_flash_unlock` substituído por versão que só lê),
+   nunca eFuse. Invariantes: `docs/context/flash-safety.md`.
 4. **ISR:** nada de `ESP_LOGx`, `printf`, malloc, mutex ou fila com timeout; `IRAM_ATTR` no que
    roda com cache desligado.
 5. **FreeRTOS:** watchdog alimentado em testes longos; stack justificada

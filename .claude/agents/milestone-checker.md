@@ -24,6 +24,9 @@ testes é o `test-runner`.
   `unwrap()`/`expect(` fora de testes no host; `CONFIG_IDF_TARGET_` em `firmware/` fora de
   Kconfig/sdkconfig; escrita em flash fora do setor em branco do ADR-012 (`esp_flash_write`/`erase` só em `dkt_flash`).
 - Critério que só se confirma na placa → ⚠️ "requer hardware" com a evidência que houver.
+- M2 em diante: confira também as invariantes S1–S14 de `docs/context/flash-safety.md` (§6,
+  evidência de release) e se `docs/context/compatibility.md` e a tabela do `README.md`
+  refletem o que foi validado.
 
 ## Formato da resposta
 Uma linha de veredito: `M1: pronto` / `M1: faltam N itens`.
