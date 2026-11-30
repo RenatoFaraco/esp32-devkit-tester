@@ -46,6 +46,8 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como único ponto de escrita
 (ADR-012). Protocolo `@DKT1` (ADR-005, [`result-protocol.md`](../context/spec/result-protocol.md)).
 - [x] ADR-012, ADR-005 revisto, spec do protocolo e PRD detalhado
+- [x] Caso de segurança da flash, ADR-012 endurecido (restaurar só o que é provadamente nosso) e
+      matriz de compatibilidade por chip; README revisto
 - [ ] Spikes: imagem RAM nos 4 alvos (fw) e carga/MD5/baud pelo ROM no espflash (host)
 - [ ] Protocolo: parser `@DKT1` no host; emissor `dkt_report` no firmware
 - [ ] Sessão na placa (carga, console, handshake) e catálogo v0.2 no runner/report e no `--json`

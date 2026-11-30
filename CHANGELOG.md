@@ -18,6 +18,19 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+### Documentation
+- Flash safety case (`docs/context/flash-safety.md`): every guarantee of "the board leaves as it
+  came" traced to its decision, its control in code and its evidence, plus the restore-journal
+  state machine and the failure scenarios.
+- v0.2 design hardened (ADR-012, PRD v0.2, result protocol): a pending restore only touches a
+  sector that is blank or holds exactly the tester's pattern; an unreadable journal or a changed
+  sector is left untouched; the firmware re-checks the sector bounds itself; consent covers one run
+  and is never stored.
+- Per-chip compatibility matrix (`docs/context/compatibility.md`) separating silicon, tester and
+  board, with capability states; README rewritten around it, with requirements, result meanings
+  and what the tester writes to a board.
+- `SECURITY.md` and the PR template no longer mention a `scratch` partition (replaced by ADR-012).
+
 ## [0.1.0] - 2026-11-29
 
 Identify (milestone M1). Plug in a board, press a key and get a Jest-style report of what the

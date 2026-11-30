@@ -36,6 +36,8 @@ já decidiram, e viram corrente quando a versão começar. "PRD" sem versão = o
 
 | Documento | Para quê |
 |-----------|----------|
+| [compatibility.md](context/compatibility.md) | Matriz teste × chip: o que o silício tem, o que o testador faz, o que a bancada validou |
+| [flash-safety.md](context/flash-safety.md) | Caso de segurança da flash: cada garantia de "a placa sai como entrou" → controle → evidência |
 | [hardware.md](context/hardware.md) | As placas da bancada: chip, portas, VID:PID, armadilhas |
 | [spec/](context/spec/README.md) | Contratos no fio host ↔ placa e o `--json` (host ↔ scripts/CI) |
 
