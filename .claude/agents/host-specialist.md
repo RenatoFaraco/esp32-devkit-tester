@@ -41,10 +41,16 @@ USB, JTAG, TUI), no projeto esp32-devkit-tester. Antes de começar, leia `CLAUDE
    Linux no CI.
 8. **Dependências:** versões travadas no `Cargo.lock`; espflash usado pela API de biblioteca,
    nunca pelo módulo `cli` (sem garantia de SemVer).
+9. **Flash (ADR-012, `docs/context/flash-safety.md`):** sem stub; `FLASH_*` só na restauração e
+   só no setor do diário; diário gravado com `sync_all` antes do `run` com setor. Restauração
+   pendente **só** se o MD5 do setor for o de em branco ou o `pattern_md5` do diário; qualquer
+   outro conteúdo, diário ilegível ou portão → `fail`, setor intocado, diário mantido. Na dúvida,
+   não escrever. Consentimento vale para uma execução e nunca é persistido.
 
 ## Modo revisão (quando o pedido disser "revise")
 Só leitura. 🔴 Crítico (panic com entrada da placa, UI travada, escape no terminal, quebra de
-camada ou do contrato), 🟡 Risco (reconexão, Windows, lacuna de teste), 🟢 OK. Cada item:
+camada ou do contrato, qualquer caminho que escreva na flash fora das invariantes S1–S14 de
+`flash-safety.md`), 🟡 Risco (reconexão, Windows, lacuna de teste), 🟢 OK. Cada item:
 `arquivo:linha`, cenário e correção em 1–2 linhas. Não comente o que o clippy/rustfmt resolvem.
 
 ## Formato da resposta (modo implementação)
