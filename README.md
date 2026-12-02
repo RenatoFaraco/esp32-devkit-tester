@@ -4,7 +4,7 @@
 chip alive, do the UART and JTAG ports work, do the eFuses, flash and PSRAM match what the
 board claims, and what exactly is on it.
 
-> **Status:** **v0.1.0** (released) identifies the board through the chip's ROM bootloader and
+> **Status:** **v0.1.1** (released) identifies the board through the chip's ROM bootloader and
 > tests every port, **read-only**, with a Jest-style report, a board sheet and `--no-tui`/`--json`
 > for scripts. **v0.2** (on-target memory, flash and CPU tests) is in development and not released
 > yet. See the [roadmap](docs/project/ROADMAP.md) and the [user manual](docs/project/MANUAL.en.md).
@@ -19,9 +19,9 @@ board claims, and what exactly is on it.
 |------|:---:|:---:|:---:|
 | ESP32 | ✅ validated | planned (RAM-only image: no firmware flash/PSRAM tests) | planned, external probe |
 | ESP32-C3 | ✅ validated | planned | planned |
+| ESP32-C5 | ✅ validated (v0.1.1) | planned, after the first four chips | planned |
 | ESP32-C6 | ✅ validated | planned | planned |
 | ESP32-S3 | ✅ validated | planned | planned |
-| ESP32-C5 | in the chip table, not yet validated (board on its way) | after identify is validated | planned |
 | ESP32-P4 | in the chip table, not yet validated (board on its way) | after identify is validated | planned |
 | ESP32-H2 | in the chip table, not yet validated (no board yet) | after identify is validated | planned |
 | ESP32-S2, C2, C61 | **not supported**: reported as "not in the capability table" | — | — |

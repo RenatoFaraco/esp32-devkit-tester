@@ -23,7 +23,7 @@ Regra para documento novo: "como faço?" → `project/`; "o que é?" ou "por que
 
 | PRD | Marco | Status |
 |-----|-------|--------|
-| [v0.1 — Identificar](context/prd/v0.1-identify.md) | M1 | entregue (`v0.1.0`) |
+| [v0.1 — Identificar](context/prd/v0.1-identify.md) | M1 | entregue (`v0.1.0`; C5 em `v0.1.1`) |
 | [v0.2 — Testes na placa](context/prd/v0.2-on-target-tests.md) | M2 | **corrente** |
 | [v0.3 — JTAG](context/prd/v0.3-jtag.md) | M3 | rascunho |
 | [v0.4 — Rádios e periféricos](context/prd/v0.4-radios-peripherals.md) | M4 | rascunho |

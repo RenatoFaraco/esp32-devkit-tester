@@ -23,7 +23,7 @@ REPO = "RenatoFaraco/esp32-devkit-tester"
 APPLY = "--apply" in sys.argv
 
 # Chips on the bench (docs/context/hardware.md); one `chip:<name>` label each.
-# On the bench: ESP32, C3, C6, S3. C5 and P4 boards on their way; H2 not bought yet
+# On the bench: ESP32, C3, C5, C6, S3. P4 board on its way; H2 not bought yet
 # (label now, bring-up issue when a board exists).
 CHIPS = [
     ("esp32", "ESP32"),
@@ -58,8 +58,13 @@ MILESTONES = [
         "open",
     ),
     (
-        "v0.1.1 · More chips (C5, P4, H2)",
-        "Bring-up and validation of the boards that had not arrived for v0.1.0: ESP32-C5, ESP32-P4 (and ESP32-H2 once bought). The chip table already has them; this release validates them on real boards.",
+        "v0.1.1 · ESP32-C5",
+        "v0.1.1 — Bring-up and validation of the ESP32-C5 on real boards. One patch release per chip as boards arrive.",
+        "closed",
+    ),
+    (
+        "Patch release · ESP32-P4",
+        "Bring-up and validation of the ESP32-P4 on a real board, in its own patch release when the board arrives.",
         "open",
     ),
     (
@@ -94,7 +99,7 @@ def body(summary, scope, done, refs, depends=None):
     return "\n".join(lines)
 
 
-M0, M1, M1_1 = (m[0] for m in MILESTONES[:3])
+M0, M1, M1_1, P4 = (m[0] for m in MILESTONES[:4])
 
 
 def bring_up(key, name, extra_scope=(), extra_done=(), milestone=None):
@@ -635,7 +640,7 @@ ISSUES = [
         "esp32p4",
         "ESP32-P4",
         extra_scope=["Board on its way: start when it arrives; `sdkconfig.defaults.esp32p4` matches its silicon revision"],
-        milestone=M1_1,
+        milestone=P4,
         extra_done=["Target added to the firmware build matrix (`fw` hello + CI)"],
     ),
     (

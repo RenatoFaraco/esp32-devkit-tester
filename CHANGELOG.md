@@ -18,6 +18,20 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
+ESP32-C5 validated on two bench boards (silicon v1.0). ESP32-P4 and ESP32-H2 stay in the chip table
+and get their own release when each board arrives.
+
+### Added
+- ESP32-C5 validated: chip, revision, crystal, MAC and flash match `esptool` on a real board, and
+  both ports (CH340 bridge and native USB-Serial/JTAG) are grouped and tested (#28).
+- ESP32-C5 in the firmware build matrix.
+
+### Fixed
+- ESP32-C5 `efuse/embedded-flash` read "unknown size"; it now decodes the in-package flash (4 MB,
+  XMC) and the PSRAM capacity and vendor codes.
+
 ### Documentation
 - Flash safety case (`docs/context/flash-safety.md`): every guarantee of "the board leaves as it
   came" traced to its decision, its control in code and its evidence, plus the restore-journal
@@ -116,6 +130,7 @@ the guard rails that v0.1 builds on.
 - ADR-001 accepted: inside ESP-IDF, `-Wall -Wextra -Werror` needs the warnings the IDF disables
   re-enabled one by one as `-Werror=<x>`.
 
-[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/releases/tag/v0.0.1

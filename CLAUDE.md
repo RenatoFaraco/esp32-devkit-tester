@@ -6,7 +6,7 @@ memória) e mostra as características da placa. Ferramenta irmã do
 [esp32-logcat](https://github.com/RenatoFaraco/esp32-logcat), com o mesmo jeito de trabalhar.
 
 Antes de qualquer tarefa de implementação, leia o PRD da versão corrente (ver `docs/README.md`;
-hoje `docs/context/prd/v0.2-on-target-tests.md`; a v0.1 foi entregue em `v0.1.0`) e os ADRs que
+hoje `docs/context/prd/v0.2-on-target-tests.md`; a v0.1 foi entregue em `v0.1.0`, a C5 em `v0.1.1`) e os ADRs que
 ele cita.
 
 ## Sobre o dono
@@ -35,8 +35,8 @@ Português nas explicações e em `docs/`; código, nomes, commits e issues em i
   idf.py -C firmware -B firmware/build-<alvo> -D SDKCONFIG=build-<alvo>/sdkconfig set-target <alvo> build
   ```
   Uma pasta e um `sdkconfig` por alvo; `SDKCONFIG` é relativo a `firmware/`, `-B` não.
-- Placas (inventário e armadilhas em `docs/context/hardware.md`): na bancada ESP32, C3, C6, S3;
-  C5 e P4 a caminho; H2 ainda não comprada. O número da COM muda de máquina para máquina: **nunca fixar porta** em código
+- Placas (inventário e armadilhas em `docs/context/hardware.md`): na bancada ESP32, C3, C5, C6, S3;
+  P4 a caminho; H2 ainda não comprada. O número da COM muda de máquina para máquina: **nunca fixar porta** em código
   ou config versionada; o host identifica portas por VID:PID.
 
 ## Estrutura (M0: esqueleto; M1/v0.1.0: host completo, spec do `--json`, manual; `components/` vem no M2)
