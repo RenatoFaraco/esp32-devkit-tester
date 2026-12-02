@@ -245,13 +245,13 @@ WDT e do RDID.
 - Firmware não precisa de partição `scratch` nem de tabela de partições.
 
 ## A verificar (spikes do início do M2, antes de aceitar)
-- Imagem RAM completa nas C3, C6 e S3 e pura no ESP32: tamanho (`idf.py size`), heap interno livre,
+- Imagem RAM completa nas C3, C5, C6 e S3 e pura no ESP32: tamanho (`idf.py size`), heap interno livre,
   e se Unity + suítes cabem. PSRAM inicializa num app RAM na S3.
 - `load_elf_to_ram` do espflash carrega o ELF do IDF igual ao `esptool load_ram` do `.bin` (ponto de
-  entrada, `.init_array`), nas 4 placas, pela ponte e pela nativa.
+  entrada, `.init_array`), nas 5 placas, pela ponte e pela nativa.
 - Tempo de carga a 115 200, 460 800 (CH340K, CH343, CH9102) e pela nativa; velocidade do
   `SPI_FLASH_MD5` do ROM por MB em cada chip (define o tamanho da região de comparação).
-- Se o RTC WDT do ROM dispara durante a carga pela porta nativa (C3/C6/S3).
+- Se o RTC WDT do ROM dispara durante a carga pela porta nativa (C3/C5/C6/S3).
 - Formato da resposta do `SPI_FLASH_MD5` do ROM (32 caracteres hex) no `checksum_md5` do espflash
   4.5.0.
 - Que o console USB-Serial/JTAG do app RAM continua no mesmo handle depois do salto (sem

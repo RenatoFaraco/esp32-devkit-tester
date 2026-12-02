@@ -18,6 +18,9 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+### Documentation
+- ESP32-C5 joins the v0.2 acceptance criteria (PRD v0.2).
+
 ## [0.1.1] - 2026-12-02
 
 ESP32-C5 validated on two bench boards (silicon v1.0). ESP32-P4 and ESP32-H2 stay in the chip table
