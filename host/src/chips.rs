@@ -840,7 +840,7 @@ mod tests {
 
     #[test]
     fn from_target_round_trips() {
-        for target in ["esp32", "esp32c3", "esp32c6", "esp32s3"] {
+        for target in ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"] {
             let chip = Chip::from_target(target);
             assert_eq!(chip.map(|chip| chip.caps().target), Some(target));
         }

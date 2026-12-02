@@ -552,15 +552,17 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
         package: &[part(efuse::esp32c5::PKG_VERSION)],
         flash: MemSource::Fields {
             cap: &[part(efuse::esp32c5::FLASH_CAP)],
-            sizes_mb: &[],
+            // esptool master (589c3490) targets/esp32c5.py get_chip_features, get_flash_vendor and
+            // get_psram_vendor: v4.12.dev1 does not decode these fields and the yaml has no dict.
+            sizes_mb: &[(1, 4)],
             vendor: Some(&[part(efuse::esp32c5::FLASH_VENDOR)]),
-            vendors: &[],
+            vendors: &[(1, "XMC")],
         },
         psram: MemSource::Fields {
             cap: &[part(efuse::esp32c5::PSRAM_CAP)],
-            sizes_mb: &[],
+            sizes_mb: &[(1, 4), (2, 8)],
             vendor: Some(&[part(efuse::esp32c5::PSRAM_VENDOR)]),
-            vendors: &[],
+            vendors: &[(1, "AP_3v3")],
         },
     },
     EfuseRow {
@@ -768,7 +770,7 @@ mod tests {
 
     #[test]
     fn efuse_table_decodes_the_fixture_dumps() {
-        for target in ["esp32", "esp32c3", "esp32c6", "esp32s3"] {
+        for target in ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"] {
             let Dump { blocks, json } = dump(target);
             let row = efuse_row(target).unwrap();
             let mut read = |parts: &'static [Part]| -> Result<u32, ProbeError> {

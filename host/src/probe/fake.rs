@@ -388,7 +388,7 @@ fn embedded(
 mod tests {
     use super::*;
 
-    const FIXTURES: [&str; 4] = ["esp32", "esp32c3", "esp32c6", "esp32s3"];
+    const FIXTURES: [&str; 5] = ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"];
 
     fn port() -> PortDesc {
         PortDesc {
@@ -411,6 +411,7 @@ mod tests {
     struct Expected {
         target: &'static str,
         revision: (u32, u32),
+        crystal_mhz: u32,
         mac: &'static str,
         flash_id: &'static str,
         flash_bytes: u64,
@@ -432,6 +433,7 @@ mod tests {
             Expected {
                 target: "esp32",
                 revision: (3, 1),
+                crystal_mhz: 40,
                 mac: "1c:c3:ab:d2:25:b4",
                 flash_id: "0x5E4016",
                 flash_bytes: 4 * MB,
@@ -441,7 +443,18 @@ mod tests {
             Expected {
                 target: "esp32c3",
                 revision: (0, 4),
+                crystal_mhz: 40,
                 mac: "80:53:e0:0a:5d:70",
+                flash_id: "0x464016",
+                flash_bytes: 4 * MB,
+                embedded_flash: mem(4, "XMC"),
+                embedded_psram: None,
+            },
+            Expected {
+                target: "esp32c5",
+                revision: (1, 0),
+                crystal_mhz: 48,
+                mac: "38:44:be:08:1f:08",
                 flash_id: "0x464016",
                 flash_bytes: 4 * MB,
                 embedded_flash: mem(4, "XMC"),
@@ -450,6 +463,7 @@ mod tests {
             Expected {
                 target: "esp32c6",
                 revision: (0, 2),
+                crystal_mhz: 40,
                 mac: "e8:f6:0a:f7:ff:d4",
                 flash_id: "0x684018",
                 flash_bytes: 16 * MB,
@@ -459,6 +473,7 @@ mod tests {
             Expected {
                 target: "esp32s3",
                 revision: (0, 2),
+                crystal_mhz: 40,
                 mac: "10:51:db:84:14:0c",
                 flash_id: "0x684018",
                 flash_bytes: 16 * MB,
@@ -473,7 +488,7 @@ mod tests {
             assert_eq!(Some(chip), Chip::from_target(name), "{name}");
             let revision = probe.revision().unwrap();
             assert_eq!((revision.major, revision.minor), board.revision, "{name}");
-            assert_eq!(probe.crystal_mhz().unwrap(), 40, "{name}");
+            assert_eq!(probe.crystal_mhz().unwrap(), board.crystal_mhz, "{name}");
             let mac = probe.mac().unwrap();
             assert_eq!(mac.to_string(), board.mac, "{name}");
             let flash = probe.flash_id().unwrap();
