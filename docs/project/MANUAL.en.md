@@ -45,8 +45,8 @@ runs the firmware it already had (section 6).
   ADR-007).
 - Stable **Rust** with the MSVC toolchain: `docs/project/SETUP.md`, sections 1 to 3. Testing
   boards **does not need ESP-IDF**: the tester talks to the bootloader built into the silicon.
-- An ESP32 board. Validated in `v0.1.0`: ESP32, C3, C6 and S3. C5, P4 and H2 are already in the
-  chip table and get validated in `v0.1.1`.
+- An ESP32 board. Validated: ESP32, C3, C6 and S3 (`v0.1.0`) and C5 (`v0.1.1`). P4 and H2 are
+  already in the chip table and get validated when the boards arrive.
 - A USB **data** cable (a charge-only cable enumerates nothing).
 
 ### 1.2 Build (once, and after each update)

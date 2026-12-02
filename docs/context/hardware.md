@@ -10,7 +10,7 @@
 |------|----------------------|--------|--------------------|-----------------|-----------------|---------------|---------|--------------|
 | ESP32 | ESP32 DevKit V1, chip ESP32-D0WD-V3 (pacote 1) | Xtensa LX6 ×2 | Wi-Fi 4, BT clássico + BLE | não (JTAG só com sonda externa, GPIO12–15) | 1 UART via CH9102 (`1A86:55D4`) | 4 MB externa (JEDEC `5E` `4016`), sem PSRAM (D0WD) | v3.1 | 2026-11-26 (parte 1) · 2026-11-28 (parte 2) |
 | ESP32-C3 | DevKit ESP32-C3 (modelo exato a confirmar), chip ESP32-C3 QFN32 com flash embutida (eFuse: 4 MB, XMC, 105 °C → provável ESP32-C3FH4) | RISC-V ×1 | Wi-Fi 4, BLE 5 | sim | UART via CH340K (`1A86:7522`) + USB nativo (`303A:1001`); há **duas** C3 na bancada (ver resultados) | 4 MB embutida (JEDEC `46` `4016`), sem PSRAM | v0.4 | 2026-11-26 (parte 1) · 2026-11-28 (parte 2) |
-| ESP32-C5 | a caminho | RISC-V ×1 | Wi-Fi 6 2,4/5 GHz, BLE 5, 802.15.4 | sim | a preencher | a preencher | — | — |
+| ESP32-C5 | Duas placas C5 iguais (modelo exato a confirmar; o firmware de fábrica imprime `ESP32-C5-340X`), chip ESP32-C5 com flash embutida (eFuse: 4 MB, XMC; `TEMP` = 1, `PSRAM_CAP` = 0 → ESP32-C5HF4 pela nomenclatura do esptool `master`) | RISC-V HP + LP | Wi-Fi 6 2,4/5 GHz, BLE 5, 802.15.4 | sim | UART via CH340 (`1A86:7523`) + USB nativo (`303A:1001`) | 4 MB embutida (JEDEC `46` `4016`), sem PSRAM no encapsulamento | v1.0 | 2026-12-02 (partes 1 e 2) |
 | ESP32-C6 | DevKit ESP32-C6 (modelo exato a confirmar), chip ESP32-C6 QFN40 sem flash embutida | RISC-V HP + LP | Wi-Fi 6 2,4 GHz, BLE 5, 802.15.4 | sim | UART via CH343 (`1A86:55D3`) + USB nativo (`303A:1001`) | 16 MB externa (JEDEC `68` `4018`), sem PSRAM | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-S3 | DevKit ESP32-S3 (modelo exato a confirmar), chip ESP32-S3 QFN56 com PSRAM embutida (eFuse: 8 MB, AP 3,3 V, 85 °C → provável ESP32-S3R8) | Xtensa LX7 ×2 | Wi-Fi 4, BLE 5 | sim (+ USB OTG) | UART via CH343 (`1A86:55D3`) + USB nativo; com o firmware de demonstração a USB aparece como OTG (`303A:4001`) | 16 MB externa quad 3,3 V (JEDEC `68` `4018`), PSRAM 8 MB embutida | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-P4 | a caminho | RISC-V ×2 (HP) | nenhum no chip (DevKits usam um coprocessador de rádio) | sim (+ USB OTG HS) | a preencher | a preencher | — | — |
@@ -19,6 +19,7 @@
 Referências de cada placa (chip, eFuses, flash): `host/tests/fixtures/<chip>.json`, com a versão
 do esptool e os comandos exatos. Fontes: [ESP32 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf),
 [ESP32-C3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf),
+[ESP32-C5 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c5_datasheet_en.pdf),
 [ESP32-C6 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf),
 [ESP32-S3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf)
 (variantes e nomenclatura de pacote/flash).
@@ -32,7 +33,7 @@ preencher a linha (citar a fonte na issue de bring-up).
 |---------|---------|------------|
 | `303A:1001` | USB-Serial/JTAG nativo da Espressif | serial + JTAG na mesma porta; reset faz a porta sumir e voltar. No Windows a COM se chama "Dispositivo Serial USB" (driver `usbser`), interface `MI_00`; o JTAG é `MI_02` (WinUSB). O número de série (= MAC base, `AA:BB:CC:DD:EE:FF`, maiúsculas com `:`) está no **dispositivo composto pai**, não na COM — conferido na C6; o `serialport` 4.10.1 o entrega (sobe até o pai) com `interface = 0` |
 | `10C4:EA60` | Silicon Labs CP210x | ponte USB-UART comum em DevKitC |
-| `1A86:7523` | WCH CH340 | |
+| `1A86:7523` | WCH CH340 | placas C5 da bancada (driver `CH341SER`); **sem número de série USB** |
 | `1A86:7522` | WCH CH340K | placa C3 da bancada (driver `CH341SER`); **sem número de série USB**: o ID do Windows é a posição no hub |
 | `1A86:55D3` / `1A86:55D4` | WCH CH343 / CH9102 | `55D3` = CH343 na placa S3, `55D4` = CH9102 na placa ESP32 (as duas com driver `CH343SER`); **as duas têm número de série USB**, que identifica a ponte, não o chip (ADR-008) |
 | `0403:6010` | FTDI FT2232 | ESP-Prog: um canal JTAG + um canal UART |
@@ -106,8 +107,30 @@ como entrou: prova de hash da flash na seção seguinte.
   para o reset pela nativa e `rst:0x1 (POWERON)` para o reset pela ponte (EN); o IDF confirma
   `spi_flash: detected chip: boya` para o fabricante `0x68`.
 
-### ESP32-C5 e ESP32-P4 (#28, #31)
-Placas a caminho: parte 1 e parte 2 quando chegarem.
+### ESP32-C5 (`38:44:be:08:1f:08` e `38:44:be:06:f7:4c`), issue #28
+- **Portas:** nas duas, ponte CH340 (`1A86:7523`) + USB nativa (`303A:1001`), agrupadas numa placa
+  (critério 2).
+- **Resultado (2026-12-02):** **11/11** nas duas placas pela TUI da v0.1.0, com as duas portas (capturas
+  do dono). Com a correção abaixo, a `1f:08` deu de novo **11/11** pelas duas portas (`--no-tui`).
+- **Lido:** v1.0, pacote 0, cristal 48 MHz, flash embutida 4 MB `0x464016`, sem PSRAM no
+  encapsulamento; ROM id 23. Na `1f:08`, chip, revisão, cristal, MAC e flash iguais aos do
+  `esptool` v4.12.dev1 (critério 1; fixture `esp32c5.json`). A `06:f7:4c` não passou pelo `esptool`:
+  a ficha dela é igual, menos o MAC.
+- **Corrigido na `v0.1.1`:** `embedded-flash` mostrava "unknown size" porque a linha da C5 não tinha os
+  códigos do eFuse. `FLASH_CAP = 1` é 4 MB e `FLASH_VENDOR = 1` é XMC (esptool `master`,
+  `targets/esp32c5.py`, commit `589c3490`; o v4.12.dev1 não decodifica esses campos), e o JEDEC
+  confirma os 4 MB. Agora: "4 MB (XMC)".
+- **Firmware de fábrica** (esp32-logcat pela nativa, as duas iguais): ROM `esp32c5-eco2-20250121`,
+  `rst:0x15 (USB_UART_HPSYS)`; teste de produção em Arduino (`ESP32-C5-340X / Arduino / EN /
+  Production V2.0`). As linhas `MSPI Timing: Failed to allocate dummy cacheline for PSRAM` e `No core
+  dump partition found` são desse firmware, e `WIFI FAIL … NOT_FOUND` é ele procurando a rede da
+  fábrica (`UPAHEAD-2.4`): nada disso vem do testador, e não prova defeito no rádio.
+- **Armadilha:** `--port` testa só aquela porta (ADR-010): `--port <MAC>` escolhe a nativa e, com um
+  monitor serial aberto nela, dá FAIL "port busy"; com a porta da ponte, `usb-serial-jtag` sai SKIP
+  "native USB not connected on this board" mesmo com a nativa ligada. Sem `--port`, testa as duas.
+
+### ESP32-P4 (#31)
+Placa a caminho: parte 1 e parte 2 quando chegar.
 
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`

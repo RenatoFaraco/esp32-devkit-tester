@@ -36,11 +36,12 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 - **Pronto quando:** critérios 1–5 do PRD v0.1 → **release `v0.1.0`**. ✅ Entregue em `v0.1.0`
   (2026-11-29).
 
-## v0.1.1 · Mais chips 🔌 — `v0.1.1` (milestone "v0.1.1 · More chips (C5, P4, H2)")
-- [ ] Bring-up da ESP32-C5 (#28) e da ESP32-P4 (#31): parte 1 (`esptool`, fixture) e parte 2
-      (`devkit-tester` igual ao `esptool`), alvo novo na matriz de build do firmware
-- [ ] ESP32-H2 quando a placa for comprada
-- **Pronto quando:** critério 1 do PRD v0.1 vale também para C5 e P4 → **release `v0.1.1`**.
+## Mais chips 🔌 — uma release de correção por chip, quando a placa chegar
+- [x] **ESP32-C5** (#28) — `v0.1.1` (milestone "v0.1.1 · ESP32-C5"): parte 1 (`esptool`, fixture),
+      parte 2 (`devkit-tester` igual ao `esptool`), alvo na matriz de build do firmware. ✅ 2026-12-02
+- [ ] **ESP32-P4** (#31): mesma lista, na próxima release de correção depois que a placa chegar
+- [ ] **ESP32-H2:** mesma lista, quando a placa for comprada
+- **Pronto quando (cada chip):** critério 1 do PRD v0.1 vale também para ele → release.
 
 ## M2 · Testes na placa 🔌 — `v0.2.0` · [PRD](../context/prd/v0.2-on-target-tests.md)
 Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como único ponto de escrita

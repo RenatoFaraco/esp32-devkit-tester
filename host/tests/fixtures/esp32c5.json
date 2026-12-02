@@ -1,0 +1,67 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-12-02",
+    "tool": "esptool.py v4.12.dev1 / espefuse.py v4.12.dev1 (ESP-IDF v5.5.2)",
+    "commands": [
+      "python -m esptool --port <PORT> --baud 115200 --no-stub chip_id",
+      "python -m esptool --port <PORT> --baud 115200 --no-stub flash_id",
+      "python -m espefuse --port <PORT> --baud 115200 dump",
+      "python -m espefuse --port <PORT> --baud 115200 summary --format json"
+    ],
+    "by": "bring-up part 1 (issue #28)",
+    "notes": "esptool v4.12.dev1 does not decode the C5 memory fields; summary gives the raw codes FLASH_CAP=1, FLASH_VENDOR=1, PSRAM_CAP=0, TEMP=1, PKG_VERSION=0. efuse_capacity and efuse_vendor below are those codes read with esptool master targets/esp32c5.py (commit 589c3490)."
+  },
+  "board": {
+    "model": "ESP32-C5 board (CH340 UART port + native USB-Serial/JTAG; exact model to confirm, its factory firmware prints 'ESP32-C5-340X')",
+    "ports": [
+      { "vid": "1A86", "pid": "7523", "bridge": "CH340", "usb_serial": null, "driver": "CH341SER 3.9.2024.9" },
+      {
+        "vid": "303A",
+        "pid": "1001",
+        "bridge": null,
+        "usb_serial": "38:44:BE:08:1F:08",
+        "usb_serial_location": "parent composite device (USB\\VID_303A&PID_1001\\<serial>); the COM interface (MI_00) has a generated instance id",
+        "interfaces": ["MI_00 CDC serial (usbser)", "MI_02 JTAG (WinUSB)"],
+        "driver": "usbser (Microsoft)"
+      }
+    ]
+  },
+  "chip": {
+    "family": "esp32c5",
+    "description": "ESP32-C5",
+    "revision": { "major": 1, "minor": 0 },
+    "package_version": 0,
+    "crystal_mhz": 48,
+    "features": ["Wi-Fi 6 (dual-band)", "BT 5 (LE)", "IEEE802.15.4", "Single Core + LP Core", "240MHz"],
+    "mac": "38:44:be:08:1f:08",
+    "mac_eui64": "38:44:be:ff:fe:08:1f:08",
+    "embedded_flash": true,
+    "embedded_psram": false
+  },
+  "efuse_blocks": {
+    "BLOCK0": ["00000000", "00000000", "00000000", "00000000", "00000000", "00001200"],
+    "BLOCK1": ["be081f08", "fffe3844", "21012310", "8e161be4", "00005a0b", "00000000"],
+    "BLOCK2": ["c66979dd", "0fc85e62", "2fdc2ee1", "b7bf98a0", "b29eb767", "46af2b0a", "17856190", "01111110"],
+    "BLOCK3": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK4": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK5": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK6": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK7": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK8": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK9": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK10": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"]
+  },
+  "flash": {
+    "jedec_manufacturer": "46",
+    "jedec_device": "4016",
+    "size_bytes": 4194304,
+    "efuse_vendor": "XMC",
+    "efuse_capacity": "4M"
+  },
+  "identity": { "security_chip_id": 23 },
+  "registers": [
+    { "addr": "0x600B4844", "value": "0xBE081F08", "source": "espefuse dump (same eFuse read registers)" },
+    { "addr": "0x600B4848", "value": "0xFFFE3844", "source": "espefuse dump (same eFuse read registers)" }
+  ]
+}

@@ -28,7 +28,8 @@ escolha foi PlatformIO (ADR-001 de lá), que funcionou bem para um alvo só (C3)
 
 ## Confirmado no M0 (issue #6)
 - O hello compila com `idf.py` puro no **ESP-IDF v5.5.2** (GCC 14.2.0) para esp32, esp32c3,
-  esp32c6 e esp32s3. C5 e P4 entram no bring-up de cada placa, na mesma versão.
+  esp32c6 e esp32s3. C5 e P4 entram no bring-up de cada placa, na mesma versão (C5: compila desde
+  2026-12-02, #28).
 - **Versão fixada no próprio projeto:** `firmware/CMakeLists.txt` falha se o IDF for < 5.5.2
   e avisa se não for 5.5.x; o CI usa a imagem `espressif/idf:v5.5.2`.
 - **Uma pasta e um sdkconfig por alvo**, porque o `set-target` reescreve o `sdkconfig` do
