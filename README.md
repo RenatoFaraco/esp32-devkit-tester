@@ -19,7 +19,7 @@ board claims, and what exactly is on it.
 |------|:---:|:---:|:---:|
 | ESP32 | ✅ validated | planned (RAM-only image: no firmware flash/PSRAM tests) | planned, external probe |
 | ESP32-C3 | ✅ validated | planned | planned |
-| ESP32-C5 | ✅ validated (v0.1.1) | planned, after the first four chips | planned |
+| ESP32-C5 | ✅ validated (v0.1.1) | planned | planned |
 | ESP32-C6 | ✅ validated | planned | planned |
 | ESP32-S3 | ✅ validated | planned | planned |
 | ESP32-P4 | in the chip table, not yet validated (board on its way) | after identify is validated | planned |

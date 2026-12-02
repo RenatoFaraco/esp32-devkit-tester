@@ -268,7 +268,7 @@ A troca de baud da carga (ADR-012) acontece antes do primeiro `hello`, por isso 
   conversa com o chip); o `runner` aplica timeouts e regras do catálogo; o `report` não conhece o
   protocolo. Testes mínimos: vetor do CRC; cada linha da §7; escapes `%HH` (inclusive `%00`, `%1B`);
   linha de 10 KB; UTF-8 inválido; registro emendado depois de log; exemplos desta seção; fixtures
-  reais das 4 placas com o banner do ROM; nenhum `panic` com bytes aleatórios (teste de propriedade
+  reais das 5 placas com o banner do ROM; nenhum `panic` com bytes aleatórios (teste de propriedade
   com gerador simples, sem crate nova).
 - **Firmware:** emissor `dkt_report` com uma única escrita por registro (`fwrite` + `fflush` de
   `stdout`, sob a trava do newlib); escape e CRC próprios, com teste Unity do vetor; leitura do
