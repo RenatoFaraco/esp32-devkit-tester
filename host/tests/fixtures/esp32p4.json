@@ -10,7 +10,7 @@
       "python -m espefuse --port <PORT> --baud 115200 summary --format json"
     ],
     "by": "bring-up (issue #31)",
-    "notes": "espefuse loads the 'ESP32-P4 v3.0' eFuse map; PKG_VERSION, PSRAM_CAP and PSRAM_VENDOR sit at the same bits in the v1 and v3.0 maps (ESP-IDF v5.5.2 esp_efuse_table.c and esp_efuse_table_v3.0.c). summary gives PKG_VERSION=0, PSRAM_CAP=2, PSRAM_VENDOR=1, TEMP=1, BLK_VERSION 1.2. No Espressif source (esptool master 5cd19d9a, espefuse yaml, ESP-IDF v5.5.2) maps PSRAM_CAP/PSRAM_VENDOR codes to a size or vendor, so the psram section asserts presence only. The factory app reports 32 MB AP PSRAM (vendor id 0x0d, 256 Mbit, gen 4, X16) at 400 MHz CPU. The P4 eFuse map has no flash capacity field: chip.embedded_flash is null (not decodable), not false."
+    "notes": "espefuse loads the 'ESP32-P4 v3.0' eFuse map; PKG_VERSION, PSRAM_CAP and PSRAM_VENDOR sit at the same bits in the v1 and v3.0 maps (ESP-IDF v5.5.2 esp_efuse_table.c and esp_efuse_table_v3.0.c). summary gives PKG_VERSION=0, PSRAM_CAP=2, PSRAM_VENDOR=1, TEMP=1, BLK_VERSION 1.2. No Espressif source (esptool master 5cd19d9a, espefuse yaml, ESP-IDF master, TRM v1.0) maps the P4 PSRAM_CAP/PSRAM_VENDOR codes. psram.efuse_capacity/efuse_vendor below are ADOPTED from the bench (owner decision 2026-12-04): the factory app reports 32 MB AP PSRAM (vendor id 0x0d, 256 Mbit, gen 4, X16) on both boards with PSRAM_CAP=2, PSRAM_VENDOR=1; the datasheet v0.7 Table 1-1 allows only 16 or 32 MB. The P4 eFuse map has no flash capacity field; embedded_flash is false because no ESP32-P4 part has in-package flash (datasheet v0.7 Table 1-1)."
   },
   "board": {
     "model": "Wireless-Tag WT9932P4-TINY (factory app wt_factory_esp32p4); native USB-Serial/JTAG only, no USB-UART bridge",
@@ -34,7 +34,7 @@
     "crystal_mhz": 40,
     "features": ["High-Performance MCU"],
     "mac": "80:f1:b2:d7:25:dc",
-    "embedded_flash": null,
+    "embedded_flash": false,
     "embedded_psram": true
   },
   "efuse_blocks": {
@@ -55,7 +55,10 @@
     "jedec_device": "4018",
     "size_bytes": 16777216
   },
-  "psram": {},
+  "psram": {
+    "efuse_capacity": "32M",
+    "efuse_vendor": "AP"
+  },
   "identity": { "security_chip_id": 18 },
   "registers": [
     { "addr": "0x5012D044", "value": "0xB2D725DC", "source": "espefuse dump (same eFuse read registers)" },

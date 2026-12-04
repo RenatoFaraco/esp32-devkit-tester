@@ -600,12 +600,20 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
     EfuseRow {
         target: "esp32p4",
         package: &[part(efuse::esp32p4::PKG_VERSION)],
-        flash: MemSource::Unsupported("the ESP32-P4 eFuse map has no flash capacity field"),
+        // No flash field in the P4 eFuse map, and no P4 part has in-package flash: the family
+        // is ESP32-P4NRW16X / P4NRW32X, flash always external (Datasheet v0.7, Table 1-1).
+        flash: MemSource::Absent,
+        // ADOPTED FROM THE BENCH, not from Espressif (owner decision 2026-12-04): no Espressif
+        // source maps these codes (esptool master 5cd19d9a, espefuse yaml, ESP-IDF master, TRM
+        // v1.0). Both v3.2 boards read PSRAM_CAP 2 / PSRAM_VENDOR 1 and their factory app reports
+        // 32 MB AP Memory (vendor id 0x0d); the datasheet allows only 16 or 32 MB. Code 1 (likely
+        // 16 MB) stays undecoded until seen. v0.2 measures the size (mem/psram-size, #84) and
+        // confirms or refutes this row. Bench record: docs/context/hardware.md, ESP32-P4.
         psram: MemSource::Fields {
             cap: &[part(efuse::esp32p4::PSRAM_CAP)],
-            sizes_mb: &[],
+            sizes_mb: &[(2, 32)],
             vendor: Some(&[part(efuse::esp32p4::PSRAM_VENDOR)]),
-            vendors: &[],
+            vendors: &[(1, "AP")],
         },
     },
     EfuseRow {
@@ -623,16 +631,6 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
 
 fn efuse_row(target: &str) -> Option<&'static EfuseRow> {
     EFUSE_ROWS.iter().find(|row| row.target == target)
-}
-
-/// The SKIP reason the probe gives when `target`'s eFuse map has no embedded-flash field
-/// (ESP32-P4), so the fake replays the same words as the board.
-#[cfg(test)]
-pub(super) fn embedded_flash_unsupported(target: &str) -> Option<&'static str> {
-    match efuse_row(target)?.flash {
-        MemSource::Unsupported(why) => Some(why),
-        _ => None,
-    }
 }
 
 /// Decides the embedded memory from `source`, reading eFuse values through `read`.
@@ -796,19 +794,12 @@ mod tests {
                 chip["package_version"].as_u64().unwrap(),
                 "{target} package"
             );
-            let flash = read_embedded(&row.flash, row.package, &mut read);
-            // `null` in the fixture: this chip's eFuse map has no flash field (ESP32-P4).
-            match chip["embedded_flash"].as_bool() {
-                Some(present) => assert_eq!(
-                    flash,
-                    Ok(expected_mem(present, &json["flash"])),
-                    "{target} flash"
-                ),
-                None => assert!(
-                    matches!(flash, Err(ProbeError::Unsupported(_))),
-                    "{target} flash: {flash:?}"
-                ),
-            }
+            let flash = read_embedded(&row.flash, row.package, &mut read).unwrap();
+            assert_eq!(
+                flash,
+                expected_mem(chip["embedded_flash"].as_bool().unwrap(), &json["flash"]),
+                "{target} flash"
+            );
             let psram = read_embedded(&row.psram, row.package, &mut read).unwrap();
             assert_eq!(
                 psram,
