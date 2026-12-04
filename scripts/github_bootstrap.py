@@ -68,6 +68,11 @@ MILESTONES = [
         "closed",
     ),
     (
+        "v0.1.3 · ESP32-P4 fixes",
+        "v0.1.3 — ESP32-P4 identification with no SKIP and no unknown: in-package flash from the datasheet, PSRAM code adopted from the bench, flash power per silicon revision, download-mode hint for OTG-only boards, honest --port SKIP (#96).",
+        "closed",
+    ),
+    (
         "M2 · On-target tests (v0.2)",
         "v0.2.0 — Test firmware (C/ESP-IDF, one build per chip) loaded into RAM only, through the ROM and without the stub, after explicit confirmation; on-target SRAM, PSRAM, flash, CPU and clock tests in the same Jest-style report via the @DKT1 result-line protocol (ADR-005). The only flash write is one already-blank 4 KiB sector, with a restore journal on the PC (ADR-012).",
         "open",
