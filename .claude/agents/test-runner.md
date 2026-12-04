@@ -16,8 +16,8 @@ arquivos, **não** roda git e **não** tenta corrigir nada.
    (`--locked` como no CI: falha em vez de reescrever o `Cargo.lock`; se falhar por isso, é
    lock desatualizado, não teste quebrado.)
 2. Firmware — **só** se o pedido mandar ou disser que `firmware/` mudou. Um build por alvo
-   afetado; alvos no build hoje: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3` (P4/H2
-   quando entrarem). Pelo Bash, exatamente assim (troque `<t>` nos três lugares; timeout 600000 ms):
+   afetado; alvos no build hoje: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3`, `esp32p4` (H2
+   quando entrar). Pelo Bash, exatamente assim (troque `<t>` nos três lugares; timeout 600000 ms):
    `powershell.exe -NoProfile -Command ". ./scripts/Enable-Idf.ps1; idf.py -C firmware -B firmware/build-<t> -D SDKCONFIG=build-<t>/sdkconfig set-target <t> build; exit $LASTEXITCODE"`
    O `exit $LASTEXITCODE` é o que faz o código de saída do `idf.py` chegar ao Bash. Para o
    resumo, a linha `devkit_tester_fw.bin binary size 0x... bytes`.

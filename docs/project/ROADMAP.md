@@ -39,7 +39,8 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 ## Mais chips 🔌 — uma release de correção por chip, quando a placa chegar
 - [x] **ESP32-C5** (#28) — `v0.1.1` (milestone "v0.1.1 · ESP32-C5"): parte 1 (`esptool`, fixture),
       parte 2 (`devkit-tester` igual ao `esptool`), alvo na matriz de build do firmware. ✅ 2026-12-02
-- [ ] **ESP32-P4** (#31): mesma lista, na próxima release de correção depois que a placa chegar
+- [x] **ESP32-P4** (#31) — `v0.1.2` (milestone "v0.1.2 · ESP32-P4"): mesma lista, mais o
+      `sdkconfig.defaults.esp32p4` para silício v3.x. ✅ 2026-12-04
 - [ ] **ESP32-H2:** mesma lista, quando a placa for comprada
 - **Pronto quando (cada chip):** critério 1 do PRD v0.1 vale também para ele → release.
 

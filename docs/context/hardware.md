@@ -13,7 +13,7 @@
 | ESP32-C5 | Duas placas C5 iguais (modelo exato a confirmar; o firmware de fábrica imprime `ESP32-C5-340X`), chip ESP32-C5 com flash embutida (eFuse: 4 MB, XMC; `TEMP` = 1, `PSRAM_CAP` = 0 → ESP32-C5HF4 pela nomenclatura do esptool `master`) | RISC-V HP + LP | Wi-Fi 6 2,4/5 GHz, BLE 5, 802.15.4 | sim | UART via CH340 (`1A86:7523`) + USB nativo (`303A:1001`) | 4 MB embutida (JEDEC `46` `4016`), sem PSRAM no encapsulamento | v1.0 | 2026-12-02 (partes 1 e 2) |
 | ESP32-C6 | DevKit ESP32-C6 (modelo exato a confirmar), chip ESP32-C6 QFN40 sem flash embutida | RISC-V HP + LP | Wi-Fi 6 2,4 GHz, BLE 5, 802.15.4 | sim | UART via CH343 (`1A86:55D3`) + USB nativo (`303A:1001`) | 16 MB externa (JEDEC `68` `4018`), sem PSRAM | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-S3 | DevKit ESP32-S3 (modelo exato a confirmar), chip ESP32-S3 QFN56 com PSRAM embutida (eFuse: 8 MB, AP 3,3 V, 85 °C → provável ESP32-S3R8) | Xtensa LX7 ×2 | Wi-Fi 4, BLE 5 | sim (+ USB OTG) | UART via CH343 (`1A86:55D3`) + USB nativo; com o firmware de demonstração a USB aparece como OTG (`303A:4001`) | 16 MB externa quad 3,3 V (JEDEC `68` `4018`), PSRAM 8 MB embutida | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
-| ESP32-P4 | a caminho | RISC-V ×2 (HP) | nenhum no chip (DevKits usam um coprocessador de rádio) | sim (+ USB OTG HS) | a preencher | a preencher | — | — |
+| ESP32-P4 | Duas placas Wireless-Tag WT9932P4-TINY (nome dado pelo app de fábrica `wt_factory_esp32p4`; confirmar na serigrafia), chip ESP32-P4 pacote 0 | RISC-V ×2 (HP) + LP | nenhum no chip (DevKits usam um coprocessador de rádio) | sim (+ USB OTG HS) | só USB nativo (`303A:1001`), sem ponte USB-UART; com o app de fábrica a USB vira OTG (`303A:4001`) | 16 MB externa (JEDEC `46` `4018`), PSRAM no encapsulamento: 32 MB AP pelo app de fábrica (o eFuse só diz "presente") | v3.2 | 2026-12-04 (partes 1 e 2) |
 | ESP32-H2 | não comprada | RISC-V ×1 | BLE 5, 802.15.4 (sem Wi-Fi) | sim | a preencher | a preencher | — | — |
 
 Referências de cada placa (chip, eFuses, flash): `host/tests/fixtures/<chip>.json`, com a versão
@@ -21,7 +21,8 @@ do esptool e os comandos exatos. Fontes: [ESP32 Datasheet](https://www.espressif
 [ESP32-C3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf),
 [ESP32-C5 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c5_datasheet_en.pdf),
 [ESP32-C6 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf),
-[ESP32-S3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf)
+[ESP32-S3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf),
+[ESP32-P4 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf)
 (variantes e nomenclatura de pacote/flash).
 
 Tudo nas colunas "datasheet" deve ser confirmado contra o datasheet/TRM de cada chip ao
@@ -129,8 +130,37 @@ como entrou: prova de hash da flash na seção seguinte.
   monitor serial aberto nela, dá FAIL "port busy"; com a porta da ponte, `usb-serial-jtag` sai SKIP
   "native USB not connected on this board" mesmo com a nativa ligada. Sem `--port`, testa as duas.
 
-### ESP32-P4 (#31)
-Placa a caminho: parte 1 e parte 2 quando chegar.
+### ESP32-P4 (`80:f1:b2:d7:25:dc` e `80:f1:b2:d7:2f:d6`), issue #31
+- **Portas:** só a USB nativa (`303A:1001`, serial = MAC no dispositivo composto pai, como nos
+  outros chips); a placa não tem ponte USB-UART. Com o app de fábrica rodando, a mesma USB é o **OTG
+  do app** (TinyUSB, `303A:4001`, serial `123456`): listada em *Other ports*, nunca aberta (igual à
+  S3 com a demo). Para testar, a nativa precisa estar com o USB-Serial/JTAG (modo download ou app
+  sem OTG).
+- **Resultado (2026-12-04):** **9 passed, 1 skipped** nas duas placas pela TUI (capturas do dono);
+  a `25:dc` de novo com `--no-tui --port COM24`, código 0, `board back to its app`. O SKIP é
+  `embedded-flash`: "the ESP32-P4 eFuse map has no flash capacity field" — o P4 não tem campo de
+  flash no eFuse (nem no mapa v1 nem no v3.0), então o testador não afirma nada sobre flash no
+  encapsulamento; a flash da placa é testada pelo JEDEC (`flash/*`).
+  Sem `uart-bridge` porque a placa não tem ponte (o teste não existe, não é SKIP).
+- **Lido:** v3.2, pacote 0, cristal 40 MHz, flash externa 16 MB `0x464018`, ROM id 18, 2 núcleos
+  RISC-V + LP a 400 MHz. Na `25:dc`, chip, revisão, cristal, MAC e flash iguais aos do `esptool`
+  v4.12.dev1 (critério 1; fixture `esp32p4.json`). A `2f:d6` não passou pelo `esptool`: a ficha dela é
+  igual, menos o MAC.
+- **PSRAM "unknown size in package" (PASS):** o eFuse diz `PSRAM_CAP = 2`, `PSRAM_VENDOR = 1`, e
+  nenhuma fonte da Espressif (esptool `master` 5cd19d9a, o yaml do espefuse, ESP-IDF v5.5.2) traduz
+  esses códigos para o P4. O app de fábrica mede 32 MB AP (vendor id `0x0d`, 256 Mbit, geração 4,
+  X16). Não adotamos "2 = 32 MB": na C5 o código 2 é 8 MB, os códigos são de cada chip, e uma placa
+  não é fonte. O tamanho de verdade vem na v0.2, medido na placa (`mem/psram-size`).
+- **eFuse do P4 v3.x:** o espefuse carrega o mapa "ESP32-P4 v3.0", mas `PKG_VERSION`,
+  `PSRAM_CAP`, `PSRAM_VENDOR` e a revisão estão nos mesmos bits dos dois mapas (ESP-IDF v5.5.2,
+  `esp_efuse_table.c` e `esp_efuse_table_v3.0.c`): o espflash 4.5.0 lê certo. Bloco eFuse v1.2.
+- **Firmware de fábrica** (esp32-logcat pela nativa): ROM `esp32p4-eco7-20260109`, `rst:0x17
+  (CHIP_USB_UART_RESET)` no reset pela nativa; app `wt_factory_esp32p4` (BSP da WT9932P4-TINY),
+  PSRAM 32 MB, CPU 400 MHz. Ele liga o TinyUSB (vira `303A:4001`) e registra erros de BSP, SD e I2C
+  por não haver tela, câmera nem cartão ligados: é do firmware de fábrica, não do testador.
+- **Firmware de teste:** o IDF v5.5.2 compila para P4 **rev < v3.0** por padrão (máx. v1.99), e
+  essa imagem não boota numa v3.x (e vice-versa). `firmware/sdkconfig.defaults.esp32p4` fixa v3.x
+  (mín. v3.0, máx. v3.99, CPU 400 MHz); o bloco eFuse v1.2 está dentro do máx. v1.99 do IDF.
 
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`
@@ -194,6 +224,9 @@ esp32-logcat grava o log na flash e não serve) e faça sempre os dois controles
   USB-Serial/JTAG (`303A:1001`) só existe quando o PHY não está com o controlador OTG (ROM/modo
   download, ou app sem OTG). O testador lista essa porta em "Other ports (not tested)" e nunca a
   abre (2026-11-26).
+- **P4 v3.x × IDF:** sem `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n` o IDF v5.5.2 gera uma imagem para
+  P4 v0.x/v1.x que o bootloader recusa numa placa v3.x. Placa P4 nova: conferir a revisão
+  (`esptool chip_id`) antes de culpar o firmware.
 - **ESP32 original não tem `GET_SECURITY_INFO`:** perguntado, a ROM não responde e custa 3 s de
   timeout; o host lê direto o registrador mágico (`0x40001000`), como manda a tabela de chips. O
   DevKit V1 com CH9102 só sincroniza depois de algumas tentativas de reset (~3 s; conexão inteira

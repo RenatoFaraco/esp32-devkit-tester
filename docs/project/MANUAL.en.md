@@ -45,8 +45,8 @@ runs the firmware it already had (section 6).
   ADR-007).
 - Stable **Rust** with the MSVC toolchain: `docs/project/SETUP.md`, sections 1 to 3. Testing
   boards **does not need ESP-IDF**: the tester talks to the bootloader built into the silicon.
-- An ESP32 board. Validated: ESP32, C3, C6 and S3 (`v0.1.0`) and C5 (`v0.1.1`). P4 and H2 are
-  already in the chip table and get validated when the boards arrive.
+- An ESP32 board. Validated: ESP32, C3, C6 and S3 (`v0.1.0`), C5 (`v0.1.1`) and P4 (`v0.1.2`).
+  The H2 is already in the chip table and gets validated when the board arrives.
 - A USB **data** cable (a charge-only cable enumerates nothing).
 
 ### 1.2 Build (once, and after each update)
@@ -195,6 +195,12 @@ with the MAC as its serial number, and the board is tested through both ports (s
 same S3 after flashing a hello world:
 
 ![the same S3 with a hello world](manual/img/s3_both_list.svg)
+
+A board that has **only** the native USB and no bridge (such as the ESP32-P4 WT9932P4-TINY, whose
+factory app turns on OTG) then has no port the tester can open: it is listed under *Other ports*
+and nothing is tested. Without flashing anything, put it in **download mode**: hold BOOT, press
+and release RST, release BOOT. The ROM brings the USB-Serial/JTAG back (`303A:1001`), the board is
+tested, and the final reset returns it to its app.
 
 ### 3.3 Port in use by another program
 
