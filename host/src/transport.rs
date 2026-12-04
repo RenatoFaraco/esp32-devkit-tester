@@ -222,6 +222,19 @@ impl PortClass {
         }
     }
 
+    /// What the user can do so the board behind a never-tested port gets tested, as host text;
+    /// `None` when there is nothing to do. An app using USB OTG holds the PHY that the
+    /// USB-Serial/JTAG needs; download mode gives it back to the ROM (a board with only the
+    /// native USB, such as the ESP32-P4 WT9932P4-TINY, has no other way in).
+    pub fn not_tested_hint(&self) -> Option<&'static str> {
+        match self {
+            PortClass::EspressifApp { .. } => {
+                Some("to test it: hold BOOT, press RST, release BOOT (download mode)")
+            }
+            _ => None,
+        }
+    }
+
     /// Why a port of this class is never tested, as host text for the port lists; `None` for a
     /// probe candidate.
     pub fn not_tested_reason(&self) -> Option<String> {
