@@ -46,8 +46,8 @@ rodar o firmware que já tinha (seção 6).
 - **Rust** estável com o toolchain MSVC: `docs/project/SETUP.md`, seções 1 a 3. Para testar
   placas **não é preciso ESP-IDF**: o testador conversa com o bootloader que vem gravado no
   silício.
-- Uma placa ESP32. Validadas: ESP32, C3, C6 e S3 (`v0.1.0`) e C5 (`v0.1.1`). P4 e H2 já estão na
-  tabela de chips e são validadas quando as placas chegarem.
+- Uma placa ESP32. Validadas: ESP32, C3, C6 e S3 (`v0.1.0`), C5 (`v0.1.1`) e P4 (`v0.1.2`). A H2
+  já está na tabela de chips e é validada quando a placa chegar.
 - Um cabo USB **de dados** (cabo só de carga não enumera nada).
 
 ### 1.2 Compilar (uma vez, e a cada atualização)
@@ -194,6 +194,12 @@ ser `303A:1001`, com o MAC no número de série, e a placa passa a ser testada p
 (seção 5). A mesma S3, depois de gravar um hello world:
 
 ![a mesma S3 com um hello world](manual/img/s3_both_list.svg)
+
+Uma placa que **só** tem a USB nativa, sem ponte (como a ESP32-P4 WT9932P4-TINY, cujo app de
+fábrica liga o OTG), fica então sem nenhuma porta que o testador possa abrir: ela aparece em
+*Other ports* e nada é testado. Sem gravar nada, ponha a placa em **modo download**: segure BOOT,
+aperte e solte RST, solte BOOT. A ROM traz o USB-Serial/JTAG de volta (`303A:1001`), a placa é
+testada, e o reset do fim a devolve ao app dela.
 
 ### 3.3 Porta ocupada por outro programa
 

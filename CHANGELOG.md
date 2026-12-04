@@ -18,8 +18,32 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-04
+
+ESP32-P4 validated on two bench boards (silicon v3.2). ESP32-H2 stays in the chip table and gets its
+own release when a board arrives.
+
+### Added
+- ESP32-P4 validated: chip, revision, crystal, MAC and flash match `esptool` on a real board, through
+  its native USB-Serial/JTAG (the bench boards have no USB-UART bridge) (#31).
+- ESP32-P4 in the firmware build matrix, built for silicon v3.x
+  (`firmware/sdkconfig.defaults.esp32p4`): ESP-IDF v5.5.2 targets revisions below v3.0 by default,
+  and that image does not boot on v3.x.
+
+### Changed
+- ESP32-P4 capability row: 400 MHz is the v3.x clock (v0.x/v1.x run at 360 MHz), now sourced from
+  the ESP-IDF Kconfig.
+
+### Known limitations
+- ESP32-P4 `efuse/psram` reports the in-package PSRAM as present with "unknown size": no Espressif
+  source maps the P4 PSRAM capacity and vendor codes yet (the bench boards have 32 MB). The on-target
+  tests of v0.2 will measure it.
+- ESP32-P4 `efuse/embedded-flash` is a SKIP: the P4 eFuse map has no flash capacity field.
+
 ### Documentation
 - ESP32-C5 joins the v0.2 acceptance criteria (PRD v0.2).
+- Manual: a board with only native USB whose app uses USB OTG has no testable port; put it in
+  download mode.
 
 ## [0.1.1] - 2026-12-02
 
@@ -133,7 +157,8 @@ the guard rails that v0.1 builds on.
 - ADR-001 accepted: inside ESP-IDF, `-Wall -Wextra -Werror` needs the warnings the IDF disables
   re-enabled one by one as `-Werror=<x>`.
 
-[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/releases/tag/v0.0.1

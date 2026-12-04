@@ -625,6 +625,16 @@ fn efuse_row(target: &str) -> Option<&'static EfuseRow> {
     EFUSE_ROWS.iter().find(|row| row.target == target)
 }
 
+/// The SKIP reason the probe gives when `target`'s eFuse map has no embedded-flash field
+/// (ESP32-P4), so the fake replays the same words as the board.
+#[cfg(test)]
+pub(super) fn embedded_flash_unsupported(target: &str) -> Option<&'static str> {
+    match efuse_row(target)?.flash {
+        MemSource::Unsupported(why) => Some(why),
+        _ => None,
+    }
+}
+
 /// Decides the embedded memory from `source`, reading eFuse values through `read`.
 fn read_embedded(
     source: &MemSource,
@@ -770,7 +780,9 @@ mod tests {
 
     #[test]
     fn efuse_table_decodes_the_fixture_dumps() {
-        for target in ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"] {
+        for target in [
+            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+        ] {
             let Dump { blocks, json } = dump(target);
             let row = efuse_row(target).unwrap();
             let mut read = |parts: &'static [Part]| -> Result<u32, ProbeError> {
@@ -784,12 +796,19 @@ mod tests {
                 chip["package_version"].as_u64().unwrap(),
                 "{target} package"
             );
-            let flash = read_embedded(&row.flash, row.package, &mut read).unwrap();
-            assert_eq!(
-                flash,
-                expected_mem(chip["embedded_flash"].as_bool().unwrap(), &json["flash"]),
-                "{target} flash"
-            );
+            let flash = read_embedded(&row.flash, row.package, &mut read);
+            // `null` in the fixture: this chip's eFuse map has no flash field (ESP32-P4).
+            match chip["embedded_flash"].as_bool() {
+                Some(present) => assert_eq!(
+                    flash,
+                    Ok(expected_mem(present, &json["flash"])),
+                    "{target} flash"
+                ),
+                None => assert!(
+                    matches!(flash, Err(ProbeError::Unsupported(_))),
+                    "{target} flash: {flash:?}"
+                ),
+            }
             let psram = read_embedded(&row.psram, row.package, &mut read).unwrap();
             assert_eq!(
                 psram,

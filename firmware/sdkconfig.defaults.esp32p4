@@ -1,0 +1,7 @@
+# ESP32-P4: target silicon revision v3.x (the bench boards are v3.2, issue #31).
+# ESP-IDF v5.5.2 defaults to revisions < v3.0 (ESP32P4_SELECTS_REV_LESS_V3=y, max v1.99): that
+# image does not boot on v3.x, and a v3.x image does not boot on v0.x/v1.x (the two are not
+# compatible, see components/esp_hw_support/port/esp32p4/Kconfig.hw_support).
+# With this off, the minimum revision becomes v3.0 and the default CPU clock 400 MHz (v1.x: 360).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_300=y

@@ -15,6 +15,8 @@
 //! - `chip.embedded_flash` with `flash.efuse_capacity`/`flash.efuse_vendor`, and
 //!   `chip.embedded_psram` with `psram.efuse_capacity`/`psram.efuse_vendor`. When the flag is
 //!   true but capacity or vendor is missing, that part is `None` (only what the fixture asserts).
+//!   `chip.embedded_flash: null` means the chip's eFuse map has no flash field (ESP32-P4): the
+//!   fake answers [`ProbeError::Unsupported`] with the real probe's reason.
 
 use std::collections::HashMap;
 use std::fs;
@@ -22,6 +24,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
+use super::espflash::embedded_flash_unsupported;
 use super::{EmbeddedMem, FlashId, Probe, ProbeError, Revision};
 use crate::chips::{Chip, ChipIdentity};
 use crate::transport::{Mac, PortDesc};
@@ -67,7 +70,8 @@ pub struct FakeProbe {
     crystal_mhz: u32,
     mac: Mac,
     package_version: u32,
-    embedded_flash: Option<EmbeddedMem>,
+    /// `Err` holds the [`ProbeError::Unsupported`] reason.
+    embedded_flash: Result<Option<EmbeddedMem>, &'static str>,
     embedded_psram: Option<EmbeddedMem>,
     flash_id: FlashId,
     registers: HashMap<u32, u32>,
@@ -123,11 +127,21 @@ impl FakeProbe {
         let mac = Mac::parse(&fixture.chip.mac).map_err(|error| error.to_string())?;
         let [memory_type, capacity] = parse_hex_bytes(&fixture.flash.jedec_device)?;
         let [manufacturer] = parse_hex_bytes(&fixture.flash.jedec_manufacturer)?;
-        let embedded_flash = embedded(
-            fixture.chip.embedded_flash,
-            fixture.flash.efuse_capacity.as_deref(),
-            fixture.flash.efuse_vendor.as_deref(),
-        )?;
+        let embedded_flash = match fixture.chip.embedded_flash {
+            Some(present) => Ok(embedded(
+                present,
+                fixture.flash.efuse_capacity.as_deref(),
+                fixture.flash.efuse_vendor.as_deref(),
+            )?),
+            None => Err(
+                embedded_flash_unsupported(chip.caps().target).ok_or_else(|| {
+                    format!(
+                        "chip.embedded_flash is null, but the eFuse table decodes {}'s flash",
+                        chip.caps().name
+                    )
+                })?,
+            ),
+        };
         let psram = fixture.psram.unwrap_or_default();
         let embedded_psram = embedded(
             fixture.chip.embedded_psram,
@@ -255,7 +269,9 @@ impl Probe for FakeProbe {
 
     fn embedded_flash(&mut self) -> Result<Option<EmbeddedMem>, ProbeError> {
         self.enter(Step::EmbeddedFlash)?;
-        Ok(self.embedded_flash.clone())
+        self.embedded_flash
+            .clone()
+            .map_err(|why| ProbeError::Unsupported(why.to_owned()))
     }
 
     fn embedded_psram(&mut self) -> Result<Option<EmbeddedMem>, ProbeError> {
@@ -293,7 +309,8 @@ struct ChipFx {
     package_version: u32,
     crystal_mhz: u32,
     mac: String,
-    embedded_flash: bool,
+    /// `null`: the eFuse map has no field to read (see the module docs).
+    embedded_flash: Option<bool>,
     embedded_psram: bool,
 }
 
@@ -388,7 +405,9 @@ fn embedded(
 mod tests {
     use super::*;
 
-    const FIXTURES: [&str; 5] = ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"];
+    const FIXTURES: [&str; 6] = [
+        "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+    ];
 
     fn port() -> PortDesc {
         PortDesc {
@@ -415,7 +434,7 @@ mod tests {
         mac: &'static str,
         flash_id: &'static str,
         flash_bytes: u64,
-        embedded_flash: Option<EmbeddedMem>,
+        embedded_flash: Result<Option<EmbeddedMem>, ProbeError>,
         embedded_psram: Option<EmbeddedMem>,
     }
 
@@ -437,7 +456,7 @@ mod tests {
                 mac: "1c:c3:ab:d2:25:b4",
                 flash_id: "0x5E4016",
                 flash_bytes: 4 * MB,
-                embedded_flash: None,
+                embedded_flash: Ok(None),
                 embedded_psram: None,
             },
             Expected {
@@ -447,7 +466,7 @@ mod tests {
                 mac: "80:53:e0:0a:5d:70",
                 flash_id: "0x464016",
                 flash_bytes: 4 * MB,
-                embedded_flash: mem(4, "XMC"),
+                embedded_flash: Ok(mem(4, "XMC")),
                 embedded_psram: None,
             },
             Expected {
@@ -457,7 +476,7 @@ mod tests {
                 mac: "38:44:be:08:1f:08",
                 flash_id: "0x464016",
                 flash_bytes: 4 * MB,
-                embedded_flash: mem(4, "XMC"),
+                embedded_flash: Ok(mem(4, "XMC")),
                 embedded_psram: None,
             },
             Expected {
@@ -467,7 +486,7 @@ mod tests {
                 mac: "e8:f6:0a:f7:ff:d4",
                 flash_id: "0x684018",
                 flash_bytes: 16 * MB,
-                embedded_flash: None,
+                embedded_flash: Ok(None),
                 embedded_psram: None,
             },
             Expected {
@@ -477,8 +496,25 @@ mod tests {
                 mac: "10:51:db:84:14:0c",
                 flash_id: "0x684018",
                 flash_bytes: 16 * MB,
-                embedded_flash: None,
+                embedded_flash: Ok(None),
                 embedded_psram: mem(8, "AP_3v3"),
+            },
+            Expected {
+                target: "esp32p4",
+                revision: (3, 2),
+                crystal_mhz: 40,
+                mac: "80:f1:b2:d7:25:dc",
+                flash_id: "0x464018",
+                flash_bytes: 16 * MB,
+                // Same SKIP reason as the real probe: the P4 eFuse map has no flash field.
+                embedded_flash: Err(ProbeError::Unsupported(
+                    "the ESP32-P4 eFuse map has no flash capacity field".to_owned(),
+                )),
+                // 32 MB AP per the factory app; no published code table, so presence only.
+                embedded_psram: Some(EmbeddedMem {
+                    size_mb: None,
+                    vendor: None,
+                }),
             },
         ];
         for board in expected {
@@ -494,11 +530,7 @@ mod tests {
             let flash = probe.flash_id().unwrap();
             assert_eq!(flash.to_string(), board.flash_id, "{name}");
             assert_eq!(flash.size_bytes(), Some(board.flash_bytes), "{name}");
-            assert_eq!(
-                probe.embedded_flash().unwrap(),
-                board.embedded_flash,
-                "{name}"
-            );
+            assert_eq!(probe.embedded_flash(), board.embedded_flash, "{name}");
             assert_eq!(
                 probe.embedded_psram().unwrap(),
                 board.embedded_psram,

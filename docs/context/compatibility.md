@@ -1,6 +1,6 @@
 # Compatibilidade por chip — o que o testador faz em cada ESP32
 
-> Atualizado em 2026-12-02 (release `v0.1.1`; M2 em andamento). Mudou o que um chip suporta, o
+> Atualizado em 2026-12-04 (release `v0.1.2`; M2 em andamento). Mudou o que um chip suporta, o
 > que o testador implementa ou o que a bancada validou? Atualize esta matriz **no mesmo PR**, e a
 > tabela resumida do `README.md` com ela.
 
@@ -45,7 +45,7 @@ com motivo `not run: …`). `untested` nunca é anunciado como suporte confirmad
 | ESP32-C5 | sim | duas placas C5 v1.0 (#28) | `validated` (`v0.1.1`) |
 | ESP32-C6 | sim | DevKit C6 | `validated` |
 | ESP32-S3 | sim | DevKit S3 (S3R8) | `validated` |
-| ESP32-P4 | sim | a caminho (#31) | `untested` → release própria |
+| ESP32-P4 | sim | duas WT9932P4-TINY, silício v3.2 (#31) | `validated` (`v0.1.2`) |
 | ESP32-H2 | sim | ainda não comprada | `untested` (sem data) |
 | ESP32-S2, ESP32-C2, ESP32-C61, ESP8266 | **não** | — | **fora do escopo**: o host diz "<chip> is not in the capability table" e não testa nada |
 
@@ -56,15 +56,15 @@ em `hardware.md` (ADR-004). Pertencer à família ESP32 não basta para constar 
 
 Ordem das colunas = ordem da tabela do host. Notas numeradas no fim da seção.
 
-### v0.1 — Identificar (entregue, `v0.1.0`; C5 em `v0.1.1`)
+### v0.1 — Identificar (entregue, `v0.1.0`; C5 em `v0.1.1`, P4 em `v0.1.2`)
 
 | Teste | ESP32 | C3 | C5 | C6 | S3 | P4 | H2 |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `port/uart-bridge` ¹ | validated | validated | validated | validated | validated | untested | untested |
-| `port/usb-serial-jtag` | n/a ² | validated | validated | validated | validated ³ | untested | untested |
-| `rom/*` (identidade, revisão, cristal, MAC no eFuse) | validated | validated | validated | validated | validated | untested | untested |
-| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | untested | untested |
-| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | untested | untested |
+| `port/uart-bridge` ¹ | validated | validated | validated | validated | validated | untested ¹² | untested |
+| `port/usb-serial-jtag` | n/a ² | validated | validated | validated | validated ³ | validated ³ | untested |
+| `rom/*` (identidade, revisão, cristal, MAC no eFuse) | validated | validated | validated | validated | validated | validated | untested |
+| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | limited ¹³ | untested |
+| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated | untested |
 
 ### v0.2 — Testes na placa (M2, corrente)
 
@@ -100,7 +100,8 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
 3. Com um app que usa USB OTG, a porta é `303A:4001` e o teste sai SKIP (camada placa);
    validado com um firmware sem OTG (`hardware.md`).
 4. A `v0.2.0` não tem critério de aceite para P4 e H2 (PRD v0.2, "Chips"): entram depois da
-   identificação validada, cada uma na sua release. Até lá, no máximo `untested`.
+   identificação validada, cada uma na sua release (a do P4 foi validada na `v0.1.2`). Até lá, no
+   máximo `untested`. O firmware do P4 compila para silício v3.x (`sdkconfig.defaults.esp32p4`).
 5. O ESP32 original só aceita a imagem RAM **pura** (sem driver de flash, cache nem PSRAM; ADR-012):
    SKIP "the ESP32 test image runs without the flash driver". Os testes de flash pelo ROM da v0.1
    continuam rodando.
@@ -116,6 +117,12 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
 10. O P4 não tem rádio no chip; as DevKits usam um coprocessador de rádio (PRD v0.4, R4).
 11. Validado o caso das placas da bancada (flash de 4 MB XMC, sem PSRAM no encapsulamento). Os
     códigos de PSRAM (4 e 8 MB) vêm do esptool e não foram vistos numa placa.
+12. As placas P4 da bancada só têm a USB nativa; o teste da ponte é o mesmo dos outros chips, sem
+    placa P4 com ponte para conferir.
+13. `efuse/package` e a presença da PSRAM validados (silício v3.2). Tamanho e fabricante da PSRAM
+    saem "unknown": nenhuma fonte da Espressif traduz os códigos do P4 (a placa tem 32 MB AP e
+    código 2; na C5 o 2 é 8 MB). `efuse/embedded-flash` sai SKIP "the ESP32-P4 eFuse map has no
+    flash capacity field" (`unsupported`). O tamanho da PSRAM vem medido na v0.2.
 
 ## 5. Ambiente das validações
 

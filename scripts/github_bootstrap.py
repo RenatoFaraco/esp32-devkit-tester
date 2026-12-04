@@ -23,7 +23,7 @@ REPO = "RenatoFaraco/esp32-devkit-tester"
 APPLY = "--apply" in sys.argv
 
 # Chips on the bench (docs/context/hardware.md); one `chip:<name>` label each.
-# On the bench: ESP32, C3, C5, C6, S3. P4 board on its way; H2 not bought yet
+# On the bench: ESP32, C3, C5, C6, S3, P4. H2 not bought yet
 # (label now, bring-up issue when a board exists).
 CHIPS = [
     ("esp32", "ESP32"),
@@ -63,9 +63,9 @@ MILESTONES = [
         "closed",
     ),
     (
-        "Patch release · ESP32-P4",
-        "Bring-up and validation of the ESP32-P4 on a real board, in its own patch release when the board arrives.",
-        "open",
+        "v0.1.2 · ESP32-P4",
+        "v0.1.2 — Bring-up and validation of the ESP32-P4 (silicon v3.x) on real boards. One patch release per chip as boards arrive.",
+        "closed",
     ),
     (
         "M2 · On-target tests (v0.2)",
@@ -639,7 +639,7 @@ ISSUES = [
     bring_up(
         "esp32p4",
         "ESP32-P4",
-        extra_scope=["Board on its way: start when it arrives; `sdkconfig.defaults.esp32p4` matches its silicon revision"],
+        extra_scope=["`sdkconfig.defaults.esp32p4` matches its silicon revision (v3.x on the bench)"],
         milestone=P4,
         extra_done=["Target added to the firmware build matrix (`fw` hello + CI)"],
     ),
