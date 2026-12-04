@@ -617,8 +617,9 @@ pub static CHIPS: [ChipCaps; 7] = [
         arch: Spec::invariant(CoreArch::RiscV),
         cores: Spec::invariant(2),
         lp_core: Spec::invariant(Some(LpCore::LpRiscV)),
-        // TODO(verify): v1.x silicon is said to top out at 360 MHz; the pre-release v0.7
-        // datasheet only states "up to 400 MHz".
+        // Silicon v3.x: 400 MHz (the bench v3.2 boards run their factory app at 400 MHz).
+        // v0.x/v1.x top out at 360 MHz: ESP-IDF v5.5.2 defaults the CPU to 360 MHz when it
+        // builds for revisions < v3.0 (esp_system/port/soc/esp32p4/Kconfig.cpu).
         max_clock_mhz: Spec::variable(400),
         crystal_mhz: Spec::variable(40),
         radios: Spec::invariant(Radios::NONE),
@@ -640,6 +641,10 @@ pub static CHIPS: [ChipCaps; 7] = [
             Source {
                 doc: "esptool targets/esp32p4.py (v4.12.dev1)",
                 section: "identity, mac_efuse_reg",
+            },
+            Source {
+                doc: "ESP-IDF v5.5.2 esp32p4 Kconfig.cpu and Kconfig.hw_support",
+                section: "max_clock_mhz per silicon revision",
             },
         ],
     },
@@ -840,7 +845,9 @@ mod tests {
 
     #[test]
     fn from_target_round_trips() {
-        for target in ["esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3"] {
+        for target in [
+            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+        ] {
             let chip = Chip::from_target(target);
             assert_eq!(chip.map(|chip| chip.caps().target), Some(target));
         }

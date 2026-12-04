@@ -1,0 +1,64 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-12-04",
+    "tool": "esptool.py v4.12.dev1 / espefuse.py v4.12.dev1 (ESP-IDF v5.5.2)",
+    "commands": [
+      "python -m esptool --port <PORT> --baud 115200 --no-stub chip_id",
+      "python -m esptool --port <PORT> --baud 115200 --no-stub flash_id",
+      "python -m espefuse --port <PORT> --baud 115200 dump",
+      "python -m espefuse --port <PORT> --baud 115200 summary --format json"
+    ],
+    "by": "bring-up (issue #31)",
+    "notes": "espefuse loads the 'ESP32-P4 v3.0' eFuse map; PKG_VERSION, PSRAM_CAP and PSRAM_VENDOR sit at the same bits in the v1 and v3.0 maps (ESP-IDF v5.5.2 esp_efuse_table.c and esp_efuse_table_v3.0.c). summary gives PKG_VERSION=0, PSRAM_CAP=2, PSRAM_VENDOR=1, TEMP=1, BLK_VERSION 1.2. No Espressif source (esptool master 5cd19d9a, espefuse yaml, ESP-IDF v5.5.2) maps PSRAM_CAP/PSRAM_VENDOR codes to a size or vendor, so the psram section asserts presence only. The factory app reports 32 MB AP PSRAM (vendor id 0x0d, 256 Mbit, gen 4, X16) at 400 MHz CPU. The P4 eFuse map has no flash capacity field: chip.embedded_flash is null (not decodable), not false."
+  },
+  "board": {
+    "model": "Wireless-Tag WT9932P4-TINY (factory app wt_factory_esp32p4); native USB-Serial/JTAG only, no USB-UART bridge",
+    "ports": [
+      {
+        "vid": "303A",
+        "pid": "1001",
+        "bridge": null,
+        "usb_serial": "80:F1:B2:D7:25:DC",
+        "usb_serial_location": "parent composite device (USB\\VID_303A&PID_1001\\<serial>); the COM interface (MI_00) has a generated instance id",
+        "interfaces": ["MI_00 CDC serial (usbser)", "MI_02 JTAG (WinUSB)"],
+        "driver": "usbser (Microsoft)"
+      }
+    ]
+  },
+  "chip": {
+    "family": "esp32p4",
+    "description": "ESP32-P4",
+    "revision": { "major": 3, "minor": 2 },
+    "package_version": 0,
+    "crystal_mhz": 40,
+    "features": ["High-Performance MCU"],
+    "mac": "80:f1:b2:d7:25:dc",
+    "embedded_flash": null,
+    "embedded_psram": true
+  },
+  "efuse_blocks": {
+    "BLOCK0": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK1": ["b2d725dc", "000080f1", "56054a32", "28b1c2b5", "f0870b84", "0000d078"],
+    "BLOCK2": ["35c87254", "df2fdbba", "ad316e82", "97042b67", "2ffbfaf8", "4c0efec1", "3a1ec2f0", "00836148"],
+    "BLOCK3": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK4": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK5": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK6": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK7": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK8": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK9": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK10": ["e1483e1d", "88888883", "88888888", "00000002", "00000000", "00000000", "00000000", "00000000"]
+  },
+  "flash": {
+    "jedec_manufacturer": "46",
+    "jedec_device": "4018",
+    "size_bytes": 16777216
+  },
+  "psram": {},
+  "identity": { "security_chip_id": 18 },
+  "registers": [
+    { "addr": "0x5012D044", "value": "0xB2D725DC", "source": "espefuse dump (same eFuse read registers)" },
+    { "addr": "0x5012D048", "value": "0x000080F1", "source": "espefuse dump (same eFuse read registers)" }
+  ]
+}
