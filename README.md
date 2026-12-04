@@ -22,7 +22,7 @@ board claims, and what exactly is on it.
 | ESP32-C5 | ✅ validated (v0.1.1) | planned | planned |
 | ESP32-C6 | ✅ validated | planned | planned |
 | ESP32-S3 | ✅ validated | planned | planned |
-| ESP32-P4 | ✅ validated (v0.1.2, silicon v3.x; PSRAM size not decoded yet) | firmware builds; not in the v0.2 acceptance criteria yet | planned |
+| ESP32-P4 | ✅ validated (v0.1.2; v0.1.3 reads the PSRAM size, silicon v3.x) | planned (in the v0.2 acceptance criteria) | planned |
 | ESP32-H2 | in the chip table, not yet validated (no board yet) | after identify is validated | planned |
 | ESP32-S2, C2, C61 | **not supported**: reported as "not in the capability table" | — | — |
 

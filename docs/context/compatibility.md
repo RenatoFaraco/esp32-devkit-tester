@@ -1,6 +1,6 @@
 # Compatibilidade por chip — o que o testador faz em cada ESP32
 
-> Atualizado em 2026-12-04 (release `v0.1.2`; M2 em andamento). Mudou o que um chip suporta, o
+> Atualizado em 2026-12-04 (release `v0.1.3`; M2 em andamento). Mudou o que um chip suporta, o
 > que o testador implementa ou o que a bancada validou? Atualize esta matriz **no mesmo PR**, e a
 > tabela resumida do `README.md` com ela.
 
@@ -45,7 +45,7 @@ com motivo `not run: …`). `untested` nunca é anunciado como suporte confirmad
 | ESP32-C5 | sim | duas placas C5 v1.0 (#28) | `validated` (`v0.1.1`) |
 | ESP32-C6 | sim | DevKit C6 | `validated` |
 | ESP32-S3 | sim | DevKit S3 (S3R8) | `validated` |
-| ESP32-P4 | sim | duas WT9932P4-TINY, silício v3.2 (#31) | `validated` (`v0.1.2`) |
+| ESP32-P4 | sim | duas WT9932P4-TINY, silício v3.2 (#31) | `validated` (`v0.1.2`; sem SKIP desde a `v0.1.3`) |
 | ESP32-H2 | sim | ainda não comprada | `untested` (sem data) |
 | ESP32-S2, ESP32-C2, ESP32-C61, ESP8266 | **não** | — | **fora do escopo**: o host diz "<chip> is not in the capability table" e não testa nada |
 
@@ -63,22 +63,22 @@ Ordem das colunas = ordem da tabela do host. Notas numeradas no fim da seção.
 | `port/uart-bridge` ¹ | validated | validated | validated | validated | validated | untested ¹² | untested |
 | `port/usb-serial-jtag` | n/a ² | validated | validated | validated | validated ³ | validated ³ | untested |
 | `rom/*` (identidade, revisão, cristal, MAC no eFuse) | validated | validated | validated | validated | validated | validated | untested |
-| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | limited ¹³ | untested |
-| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated | untested |
+| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | validated ¹³ | untested |
+| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated ¹⁴ | untested |
 
 ### v0.2 — Testes na placa (M2, corrente)
 
 | Teste | ESP32 | C3 | C5 | C6 | S3 | P4 | H2 |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `flash/pending-restore` (host) | planned | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `load/ram-image` | planned (imagem pura) | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `flash/jedec-from-app`, `flash/read-crosscheck` | unsupported ⁵ | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `flash/blank-sector-write` | unsupported ⁵ | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `mem/sram-march` | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ ⁴ | limited ⁶ ⁴ |
-| `mem/psram-size`, `mem/psram-march` | unsupported ⁵ | n/a | planned ⁷ | n/a | planned ⁷ | planned ⁴ ⁷ | n/a |
-| `cpu/cores`, `cpu/clock` | planned | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `clock/xtal-vs-host` | planned | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
-| `clock/temp-sensor` | n/a ⁸ | planned | planned | planned | planned | planned ⁴ | planned ⁴ |
+| `flash/pending-restore` (host) | planned | planned | planned | planned | planned | planned | planned ⁴ |
+| `load/ram-image` | planned (imagem pura) | planned | planned | planned | planned | planned ¹⁵ | planned ⁴ |
+| `flash/jedec-from-app`, `flash/read-crosscheck` | unsupported ⁵ | planned | planned | planned | planned | planned | planned ⁴ |
+| `flash/blank-sector-write` | unsupported ⁵ | planned | planned | planned | planned | planned | planned ⁴ |
+| `mem/sram-march` | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ ⁴ |
+| `mem/psram-size`, `mem/psram-march` | unsupported ⁵ | n/a | planned ⁷ | n/a | planned ⁷ | planned ⁷ | n/a |
+| `cpu/cores`, `cpu/clock` | planned | planned | planned | planned | planned | planned ¹⁵ | planned ⁴ |
+| `clock/xtal-vs-host` | planned | planned | planned | planned | planned | planned | planned ⁴ |
+| `clock/temp-sensor` | n/a ⁸ | planned | planned | planned | planned | planned | planned ⁴ |
 
 Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa da bancada; o
 `limited` de `sram-march` é a limitação permanente da imagem RAM, não um estado provisório.
@@ -99,9 +99,9 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
    external probe (GPIO12-15)".
 3. Com um app que usa USB OTG, a porta é `303A:4001` e o teste sai SKIP (camada placa);
    validado com um firmware sem OTG (`hardware.md`).
-4. A `v0.2.0` não tem critério de aceite para P4 e H2 (PRD v0.2, "Chips"): entram depois da
-   identificação validada, cada uma na sua release (a do P4 foi validada na `v0.1.2`). Até lá, no
-   máximo `untested`. O firmware do P4 compila para silício v3.x (`sdkconfig.defaults.esp32p4`).
+4. A `v0.2.0` não tem critério de aceite para a H2 (PRD v0.2, "Chips"): entra depois da
+   identificação validada, na sua release. Até lá, no máximo `untested`. A P4 entrou nos critérios
+   em 2026-12-04 (decisão do dono).
 5. O ESP32 original só aceita a imagem RAM **pura** (sem driver de flash, cache nem PSRAM; ADR-012):
    SKIP "the ESP32 test image runs without the flash driver". Os testes de flash pelo ROM da v0.1
    continuam rodando.
@@ -119,10 +119,15 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
     códigos de PSRAM (4 e 8 MB) vêm do esptool e não foram vistos numa placa.
 12. As placas P4 da bancada só têm a USB nativa; o teste da ponte é o mesmo dos outros chips, sem
     placa P4 com ponte para conferir.
-13. `efuse/package` e a presença da PSRAM validados (silício v3.2). Tamanho e fabricante da PSRAM
-    saem "unknown": nenhuma fonte da Espressif traduz os códigos do P4 (a placa tem 32 MB AP e
-    código 2; na C5 o 2 é 8 MB). `efuse/embedded-flash` sai SKIP "the ESP32-P4 eFuse map has no
-    flash capacity field" (`unsupported`). O tamanho da PSRAM vem medido na v0.2.
+13. Silício v3.2. `efuse/embedded-flash` = "none" pelo datasheet (nenhuma P4 tem flash no
+    encapsulamento; o eFuse não tem o campo). PSRAM: **código adotado da bancada**, não da
+    Espressif (2 → 32 MB, 1 → AP; decisão do dono, 2026-12-04; `hardware.md`): nenhuma fonte
+    publicada traduz os códigos da P4. A v0.2 mede o tamanho na placa e confirma a adoção.
+14. Silício ≥ v3.1 entra no download com a flash desligada; o espflash 4.5.0 a liga só na v3.1/v3.2.
+    Noutra revisão, um JEDEC em branco sai SKIP "flash not powered: …", não FAIL.
+15. P4: imagem por família de silício (ADR-012, emenda de 2026-12-04) e clock por revisão (ADR-004,
+    emenda): v3.x `planned` com critério; v0.x/v1.x `untested` (sem placa); revisão sem imagem →
+    SKIP "no test image for ESP32-P4 v<rev>".
 
 ## 5. Ambiente das validações
 

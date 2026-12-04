@@ -135,22 +135,36 @@ como entrou: prova de hash da flash na seção seguinte.
   outros chips); a placa não tem ponte USB-UART. Com o app de fábrica rodando, a mesma USB é o **OTG
   do app** (TinyUSB, `303A:4001`, serial `123456`): listada em *Other ports*, nunca aberta (igual à
   S3 com a demo). Para testar, a nativa precisa estar com o USB-Serial/JTAG (modo download ou app
-  sem OTG).
-- **Resultado (2026-12-04):** **9 passed, 1 skipped** nas duas placas pela TUI (capturas do dono);
-  a `25:dc` de novo com `--no-tui --port COM24`, código 0, `board back to its app`. O SKIP é
-  `embedded-flash`: "the ESP32-P4 eFuse map has no flash capacity field" — o P4 não tem campo de
-  flash no eFuse (nem no mapa v1 nem no v3.0), então o testador não afirma nada sobre flash no
-  encapsulamento; a flash da placa é testada pelo JEDEC (`flash/*`).
-  Sem `uart-bridge` porque a placa não tem ponte (o teste não existe, não é SKIP).
+  sem OTG); desde a `v0.1.3` o testador diz isso embaixo da porta (TUI, `--no-tui` e `--port`).
+- **Resultado na `v0.1.2` (2026-12-04):** 9 passed, 1 skipped nas duas placas pela TUI (capturas do
+  dono): `embedded-flash` SKIP "the ESP32-P4 eFuse map has no flash capacity field" e PSRAM
+  "unknown size in package". O dono não aceitou os dois (a plataforma tem que funcionar com esse
+  hardware), corrigidos na `v0.1.3`.
+- **Resultado na `v0.1.3` (2026-12-04):** **10/10** na `25:dc` (sessão `p4_otg` do manual, TUI);
+  `embedded-flash` "none" e PSRAM "32 MB in package (AP)". A `2f:d6`, com o app de fábrica em OTG,
+  aparece em *Other ports* com a dica do modo download. Sem `uart-bridge` porque a placa não tem
+  ponte (o teste não existe, não é SKIP).
+- **Flash no encapsulamento: "none", pelo datasheet.** O eFuse do P4 não tem campo de flash (nem no
+  mapa v1 nem no v3.0), mas a família inteira é ESP32-P4NRW16X / P4NRW32X, sem flash no
+  encapsulamento (flash sempre externa, pino `VDDO_FLASH`; Datasheet v0.7, Tabela 1-1).
 - **Lido:** v3.2, pacote 0, cristal 40 MHz, flash externa 16 MB `0x464018`, ROM id 18, 2 núcleos
   RISC-V + LP a 400 MHz. Na `25:dc`, chip, revisão, cristal, MAC e flash iguais aos do `esptool`
   v4.12.dev1 (critério 1; fixture `esp32p4.json`). A `2f:d6` não passou pelo `esptool`: a ficha dela é
   igual, menos o MAC.
-- **PSRAM "unknown size in package" (PASS):** o eFuse diz `PSRAM_CAP = 2`, `PSRAM_VENDOR = 1`, e
-  nenhuma fonte da Espressif (esptool `master` 5cd19d9a, o yaml do espefuse, ESP-IDF v5.5.2) traduz
-  esses códigos para o P4. O app de fábrica mede 32 MB AP (vendor id `0x0d`, 256 Mbit, geração 4,
-  X16). Não adotamos "2 = 32 MB": na C5 o código 2 é 8 MB, os códigos são de cada chip, e uma placa
-  não é fonte. O tamanho de verdade vem na v0.2, medido na placa (`mem/psram-size`).
+- **PSRAM: código ADOTADO da bancada (decisão do dono, 2026-12-04).** O eFuse diz
+  `PSRAM_CAP = 2`, `PSRAM_VENDOR = 1`, e nenhuma fonte da Espressif traduz esses códigos para o P4
+  (esptool `master` 5cd19d9a, yaml do espefuse, ESP-IDF `master`; a TRM v1.0 pula essa palavra do
+  eFuse). O que existe: o app de fábrica das duas placas mede 32 MB AP Memory (vendor id `0x0d`,
+  256 Mbit, geração 4, X16), e o datasheet v0.7 só admite 16 ou 32 MB (P4NRW16X / P4NRW32X). Então
+  a tabela do host traduz **2 → 32 MB** e **1 → AP**, marcados como adotados no código
+  (`EFUSE_ROWS`); o código 1 de tamanho (provavelmente 16 MB) continua sem tradução. Cuidado: os
+  códigos são de cada chip (na C5 o 2 é 8 MB). A leitura de verdade vem na v0.2 (`mem/psram-size`
+  mede a PSRAM na placa, #84) e confirma ou derruba a adoção (critério 2 da v0.2).
+- **Energia da flash no modo download (silício ≥ v3.1):** o ROM das ECO6/ECO7 entra no download
+  com o LDO e os pads da flash desligados (mudança do padrão 1,8 V → 3,3 V). O `Flasher::try_connect`
+  do espflash 4.5.0 liga os dois só na v3.1/v3.2 (o esptool `master`, em toda ≥ v3.1), com
+  `WRITE_REG` voláteis no PMU (ADR-009, item 5). Numa revisão que o espflash não cobre, um JEDEC em
+  branco sai SKIP "flash not powered: …" em vez de um FAIL falso.
 - **eFuse do P4 v3.x:** o espefuse carrega o mapa "ESP32-P4 v3.0", mas `PKG_VERSION`,
   `PSRAM_CAP`, `PSRAM_VENDOR` e a revisão estão nos mesmos bits dos dois mapas (ESP-IDF v5.5.2,
   `esp_efuse_table.c` e `esp_efuse_table_v3.0.c`): o espflash 4.5.0 lê certo. Bloco eFuse v1.2.
