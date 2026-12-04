@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use super::{
     BOARD_TESTS, Clock, PortSync, Progress, Sleeper, SuiteFacts, SyncError, UART_BRIDGE,
-    USB_SERIAL_JTAG, catalog, port_tests, run_suites_noting, sync_port,
+    USB_SERIAL_JTAG, catalog, native_serial_mac, port_tests, run_suites_noting, sync_port,
 };
 use crate::chips::{Chip, ChipCaps};
 use crate::probe::{Probe, ProbeError};
@@ -246,6 +246,8 @@ pub struct Board {
     chip: Option<Chip>,
     primary: PortDesc,
     others: Vec<PortDesc>,
+    /// The board's native port is connected but `--port` chose another one (ADR-010 §6).
+    native_left_out: bool,
 }
 
 impl Board {
@@ -272,7 +274,26 @@ impl Board {
             chip,
             primary,
             others: ports.collect(),
+            native_left_out: false,
         })
+    }
+
+    /// Marks that `ports` hold this board's native port (USB serial number = its MAC) and it is
+    /// not one of the board's ports: `--port` selected another one. `port/usb-serial-jtag` then
+    /// says so instead of "not connected" (#96).
+    #[must_use]
+    pub fn noting_native_left_out(mut self, ports: &[PortDesc]) -> Board {
+        self.native_left_out = ports.iter().any(|port| {
+            classify(port) == PortClass::Native
+                && native_serial_mac(port) == Some(self.mac)
+                && !self.ports().any(|own| own.name == port.name)
+        });
+        self
+    }
+
+    /// True when [`Board::noting_native_left_out`] found the native port outside the board.
+    pub fn native_left_out(&self) -> bool {
+        self.native_left_out
     }
 
     /// The board identity: factory base MAC.
@@ -406,6 +427,7 @@ pub fn run_board(
             chip.map(Chip::caps),
             Some(board.mac()),
             std::slice::from_ref(sync),
+            None,
         )
         .into_iter()
         .find(|test| test.id == id)
@@ -532,7 +554,10 @@ pub fn run_board(
             })
             .collect()
     });
-    for test in port_tests(caps, Some(board.mac()), &syncs)
+    let left_out_by = board
+        .native_left_out()
+        .then(|| board.primary().name.as_str());
+    for test in port_tests(caps, Some(board.mac()), &syncs, left_out_by)
         .into_iter()
         .chain(suite_tests)
     {

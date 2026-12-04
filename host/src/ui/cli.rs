@@ -655,7 +655,8 @@ fn board_of_port(session: &Session, wanted: &str, stderr: &mut dyn Write) -> Opt
     );
     let found = session.identify(vec![port.clone()], stderr)?;
     match board_of_identified(&port, wanted, found.first()) {
-        Ok(board) => Some(board),
+        // A bridge chosen by --port: its board's native port may be plugged in but left out.
+        Ok(board) => Some(board.noting_native_left_out(&session.ports)),
         Err(message) => {
             let _ = write!(stderr, "{message}");
             None

@@ -420,6 +420,32 @@ fn port_selects_by_name_serial_or_mac() {
         ran.stdout
     );
     assert!(log.lock().unwrap().iter().all(|(name, _)| name == "COM13"));
+    // The native port is plugged in but left out by --port: the SKIP says so (#96).
+    assert!(
+        ran.stdout.contains("not tested: --port selects COM13"),
+        "{}",
+        ran.stdout
+    );
+    assert!(!ran.stdout.contains("not connected"), "{}", ran.stdout);
+
+    // The same bridge with no native port plugged in: "not connected" is the truth.
+    let ran = execute_with(
+        RunOptions {
+            json: false,
+            port: Some("COM13".to_owned()),
+        },
+        vec![ch343("COM13")],
+        c6_probes(&Log::default(), None),
+        Vec::new,
+        &never,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(
+        ran.stdout
+            .contains("native USB not connected on this board"),
+        "{}",
+        ran.stdout
+    );
 }
 
 // ---- running ----
