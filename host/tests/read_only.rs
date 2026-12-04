@@ -23,7 +23,9 @@ const ALLOWED_ESPFLASH_CALLS: &[(&str, &str)] = &[
     ("Connection::new", "wraps the opened port; no I/O"),
     (
         "Flasher::try_connect",
-        "reset + sync + detect + SPI_ATTACH/SPI_SET_PARAMS (volatile)",
+        "reset + sync + detect + SPI_ATTACH/SPI_SET_PARAMS (volatile); on ESP32-P4 v3.1/v3.2 \
+         also WRITE_REG to PMU/LP_SYS to power the flash LDO and pads, as esptool does \
+         (volatile, cleared by the final reset; ADR-009, item 5)",
     ),
     ("Connection::detect_chip", "GET_SECURITY_INFO / READ_REG"),
     ("Connection::security_info", "GET_SECURITY_INFO"),

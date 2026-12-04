@@ -276,7 +276,20 @@ impl Probe for EspflashProbe {
 
     fn flash_id(&mut self) -> Result<FlashId, ProbeError> {
         let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
-        rdid::read_jedec_rom(&mut session.conn, session.chip, &session.port_name)
+        let id = rdid::read_jedec_rom(&mut session.conn, session.chip, &session.port_name)?;
+        let Some(power) = self.efuse_row()?.flash_power else {
+            return Ok(id);
+        };
+        if !id.is_blank() {
+            return Ok(id);
+        }
+        // A blank bus on a revision whose flash espflash left unpowered says nothing about the
+        // board: SKIP with the reason instead of a false "no flash answered" FAIL.
+        let revision = self.revision()?;
+        match unpowered_flash_reason(&power, revision) {
+            Some(reason) => Err(ProbeError::Unsupported(reason)),
+            None => Ok(id),
+        }
     }
 
     fn hard_reset(&mut self) -> Result<(), ProbeError> {
@@ -496,8 +509,6 @@ enum MemSource {
     /// The family has no variant with this memory in the package (and no PSRAM support at all
     /// for PSRAM): always `None`.
     Absent,
-    /// Not decodable for this chip: the runner turns it into a SKIP.
-    Unsupported(&'static str),
     /// Decided by the package version alone; size and vendor are not in eFuse (ESP32).
     ByPackage(&'static [u32]),
     /// Capacity (and vendor) codes. Code 0 is "none" in every Espressif eFuse table; a nonzero
@@ -517,6 +528,33 @@ struct EfuseRow {
     package: &'static [Part],
     flash: MemSource,
     psram: MemSource,
+    /// `Some` when the flash is off in download mode on some revisions (ESP32-P4).
+    flash_power: Option<FlashPower>,
+}
+
+/// Download-mode flash power of a chip whose ROM leaves the flash off on some revisions.
+#[derive(Debug, Clone, Copy)]
+struct FlashPower {
+    /// First revision (`major * 100 + minor`) whose ROM leaves the flash off.
+    off_from: u32,
+    /// Revisions on which `Flasher::try_connect` (espflash 4.5.0) powers it on.
+    powered_by_espflash: &'static [u32],
+}
+
+/// Why a blank JEDEC ID is not a verdict on `revision`, or `None` when the flash was powered.
+fn unpowered_flash_reason(power: &FlashPower, revision: Revision) -> Option<String> {
+    let rev = revision.major * 100 + revision.minor;
+    (rev >= power.off_from && !power.powered_by_espflash.contains(&rev)).then(|| {
+        let powered = power
+            .powered_by_espflash
+            .iter()
+            .map(|r| format!("v{}.{}", r / 100, r % 100))
+            .collect::<Vec<_>>()
+            .join("/");
+        format!(
+            "flash not powered: espflash 4.5.0 powers it only on {powered} (this chip is {revision})"
+        )
+    })
 }
 
 /// Field positions: `espflash::target::efuse::<chip>` (4.5.0). Codes: `dict` of the same fields
@@ -535,6 +573,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
         // PICO-V3, PICO-V3-02); "Embedded PSRAM" for 6.
         flash: MemSource::ByPackage(&[2, 4, 5, 6]),
         psram: MemSource::ByPackage(&[6]),
+        flash_power: None,
     },
     EfuseRow {
         target: "esp32c3",
@@ -546,6 +585,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendors: &[(1, "XMC"), (2, "GD"), (3, "FM"), (4, "TT"), (5, "ZBIT")],
         },
         psram: MemSource::Absent,
+        flash_power: None,
     },
     EfuseRow {
         target: "esp32c5",
@@ -564,6 +604,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendor: Some(&[part(efuse::esp32c5::PSRAM_VENDOR)]),
             vendors: &[(1, "AP_3v3")],
         },
+        flash_power: None,
     },
     EfuseRow {
         target: "esp32c6",
@@ -576,6 +617,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendors: &[],
         },
         psram: MemSource::Absent,
+        flash_power: None,
     },
     EfuseRow {
         target: "esp32s3",
@@ -596,6 +638,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendor: Some(&[part(efuse::esp32s3::PSRAM_VENDOR)]),
             vendors: &[(1, "AP_3v3"), (2, "AP_1v8")],
         },
+        flash_power: None,
     },
     EfuseRow {
         target: "esp32p4",
@@ -615,6 +658,13 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendor: Some(&[part(efuse::esp32p4::PSRAM_VENDOR)]),
             vendors: &[(1, "AP")],
         },
+        // Silicon >= v3.1 (ECO6/ECO7) boots download mode with the flash LDO and pads off;
+        // espflash 4.5.0 `Flasher::power_on_flash` turns them on only for v3.1/v3.2 (esptool
+        // master: every revision >= v3.1).
+        flash_power: Some(FlashPower {
+            off_from: 301,
+            powered_by_espflash: &[301, 302],
+        }),
     },
     EfuseRow {
         target: "esp32h2",
@@ -626,6 +676,7 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
             vendors: &[],
         },
         psram: MemSource::Absent,
+        flash_power: None,
     },
 ];
 
@@ -641,7 +692,6 @@ fn read_embedded(
 ) -> Result<Option<EmbeddedMem>, ProbeError> {
     match source {
         MemSource::Absent => Ok(None),
-        MemSource::Unsupported(why) => Err(ProbeError::Unsupported((*why).to_owned())),
         MemSource::ByPackage(packages) => {
             let package = read(package)?;
             Ok(packages.contains(&package).then_some(EmbeddedMem {
@@ -777,6 +827,31 @@ mod tests {
     }
 
     #[test]
+    fn blank_flash_on_an_unpowered_p4_revision_is_explained_not_failed() {
+        let power = efuse_row("esp32p4").unwrap().flash_power.unwrap();
+        let rev = |major, minor| Revision { major, minor };
+        // Before ECO6 the ROM powers the flash; on v3.1/v3.2 espflash does.
+        for powered in [rev(1, 0), rev(3, 0), rev(3, 1), rev(3, 2)] {
+            assert_eq!(unpowered_flash_reason(&power, powered), None, "{powered}");
+        }
+        assert_eq!(
+            unpowered_flash_reason(&power, rev(3, 3)).as_deref(),
+            Some(
+                "flash not powered: espflash 4.5.0 powers it only on v3.1/v3.2 (this chip is v3.3)"
+            )
+        );
+        // Every other chip keeps the plain blank-bus FAIL.
+        for row in &EFUSE_ROWS {
+            assert_eq!(
+                row.flash_power.is_some(),
+                row.target == "esp32p4",
+                "{}",
+                row.target
+            );
+        }
+    }
+
+    #[test]
     fn efuse_table_decodes_the_fixture_dumps() {
         for target in [
             "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
@@ -847,10 +922,6 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        assert!(matches!(
-            read_embedded(&MemSource::Unsupported("x"), &[], &mut codes(0, 0)),
-            Err(ProbeError::Unsupported(_))
-        ));
         assert_eq!(
             read_embedded(&MemSource::Absent, &[], &mut |_| Err(ProbeError::Timeout)),
             Ok(None)
