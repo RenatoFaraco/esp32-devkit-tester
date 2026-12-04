@@ -127,7 +127,7 @@
     <g transform="translate(9, 41)" clip-path="url(#dkt-clip-terminal)">
     
     <g class="dkt-matrix">
-    <text class="dkt-r1" x="0" y="20" textLength="244" clip-path="url(#dkt-line-0)">&#160;esp32-devkit-tester</text><text class="dkt-r2" x="890.6" y="20" textLength="73.2" clip-path="url(#dkt-line-0)">v0.1.1</text>
+    <text class="dkt-r1" x="0" y="20" textLength="244" clip-path="url(#dkt-line-0)">&#160;esp32-devkit-tester</text><text class="dkt-r2" x="890.6" y="20" textLength="73.2" clip-path="url(#dkt-line-0)">v0.1.2</text>
 <text class="dkt-r2" x="0" y="44.4" textLength="963.8" clip-path="url(#dkt-line-1)">&#160;──────────────────────────────────────────────────────────────────────────────</text>
 <text class="dkt-r1" x="0" y="68.8" textLength="85.4" clip-path="url(#dkt-line-2)">&#160;Boards</text>
 <text class="dkt-r3" x="0" y="93.2" textLength="61" clip-path="url(#dkt-line-3)">&#160;▸&#160;●&#160;</text><text class="dkt-r1" x="61" y="93.2" textLength="122" clip-path="url(#dkt-line-3)">ESP32-??&#160;&#160;</text><text class="dkt-r4" x="183" y="93.2" textLength="219.6" clip-path="url(#dkt-line-3)">&#160;10:51:db:84:14:0c</text><text class="dkt-r2" x="402.6" y="93.2" textLength="170.8" clip-path="url(#dkt-line-3)">&#160;&#160;unknown&#160;chip</text>
