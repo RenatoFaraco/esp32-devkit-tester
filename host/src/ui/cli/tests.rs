@@ -244,6 +244,25 @@ fn no_board_exits_2_with_empty_stdout() {
         ran.stderr
     );
 
+    // A board with only the native USB, held by its app's USB OTG (ESP32-P4 WT9932P4-TINY):
+    // nothing to run, but the user is told how to get the ROM back on that port.
+    let ran = execute_with(
+        text(),
+        vec![usb("COM14", 0x303A, 0x4001, "123456")],
+        c6_probes(&log, None),
+        Vec::new,
+        &never,
+    );
+    assert_eq!((ran.code, ran.stdout.as_str()), (2, ""));
+    assert!(
+        ran.stderr.contains(
+            "  COM14 not tested: Espressif USB from the app firmware (USB OTG)\n    \
+             to test it: hold BOOT, press RST, release BOOT (download mode)\n"
+        ),
+        "{}",
+        ran.stderr
+    );
+
     // --port that matches nothing.
     let options = RunOptions {
         json: true,
@@ -338,6 +357,13 @@ fn port_selects_by_name_serial_or_mac() {
         error.contains("COM20 is never tested: FTDI JTAG channel"),
         "{error}"
     );
+    let otg = [usb("COM14", 0x303A, 0x4001, "123456")];
+    let error = select_port(&otg, "COM14").unwrap_err();
+    assert!(
+        error
+            .ends_with("(USB OTG); to test it: hold BOOT, press RST, release BOOT (download mode)"),
+        "{error}"
+    );
     let error = pick("0001").unwrap_err();
     assert!(
         error.contains("matches several ports (COM30, COM31)"),
@@ -394,6 +420,32 @@ fn port_selects_by_name_serial_or_mac() {
         ran.stdout
     );
     assert!(log.lock().unwrap().iter().all(|(name, _)| name == "COM13"));
+    // The native port is plugged in but left out by --port: the SKIP says so (#96).
+    assert!(
+        ran.stdout.contains("not tested: --port selects COM13"),
+        "{}",
+        ran.stdout
+    );
+    assert!(!ran.stdout.contains("not connected"), "{}", ran.stdout);
+
+    // The same bridge with no native port plugged in: "not connected" is the truth.
+    let ran = execute_with(
+        RunOptions {
+            json: false,
+            port: Some("COM13".to_owned()),
+        },
+        vec![ch343("COM13")],
+        c6_probes(&Log::default(), None),
+        Vec::new,
+        &never,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(
+        ran.stdout
+            .contains("native USB not connected on this board"),
+        "{}",
+        ran.stdout
+    );
 }
 
 // ---- running ----

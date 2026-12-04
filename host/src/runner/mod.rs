@@ -62,6 +62,14 @@ pub const SKIP_NO_USB_SERIAL_JTAG: &str =
 /// SKIP reason when the chip has USB-Serial/JTAG but no native port is connected (spec §4).
 pub const SKIP_NATIVE_NOT_CONNECTED: &str = "native USB not connected on this board";
 
+/// SKIP reason when the native port is connected but `--port` selected `port` (spec §4, #96).
+pub fn skip_native_not_selected(port: &str) -> String {
+    format!(
+        "not tested: --port selects {}",
+        SafeText::from_board(port).as_str()
+    )
+}
+
 /// What the runner is doing, reported while it does it (the threaded runner turns it into UI
 /// events). Pure notification: the [`Report`](crate::report::Report) stays the source of truth.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,11 +148,13 @@ pub fn sync_port(probe: &mut dyn Probe, port: &PortDesc) -> PortSync {
 /// identity (ADR-008 §1) and `syncs` one entry per port of the group. At most one port of each
 /// kind is expected; if there are more, the first one counts. Without `caps` and without a
 /// native port, `port/usb-serial-jtag` cannot be decided: it is SKIP `not run: <first port
-/// test> failed`, pointing at the port whose sync failed.
+/// test> failed`, pointing at the port whose sync failed. `left_out_by` names the port
+/// `--port` selected when the board's native port is connected but was left out.
 pub fn port_tests(
     caps: Option<&ChipCaps>,
     board_mac: Option<Mac>,
     syncs: &[PortSync],
+    left_out_by: Option<&str>,
 ) -> Vec<TestResult> {
     let mut tests = Vec::new();
     let bridge = syncs
@@ -162,9 +172,10 @@ pub fn port_tests(
     }
 
     let outcome = match (caps, native) {
-        (Some(caps), None) if caps.usb_serial_jtag.value => {
-            Outcome::skip(SKIP_NATIVE_NOT_CONNECTED)
-        }
+        (Some(caps), None) if caps.usb_serial_jtag.value => match left_out_by {
+            Some(port) => Outcome::skip(&skip_native_not_selected(port)),
+            None => Outcome::skip(SKIP_NATIVE_NOT_CONNECTED),
+        },
         (Some(_), None) => Outcome::skip(SKIP_NO_USB_SERIAL_JTAG),
         (None, None) => Outcome::skip(&format!("not run: {UART_BRIDGE} failed")),
         // A native port answered with this board's MAC, but the table says the chip has no
@@ -707,7 +718,7 @@ mod tests {
     #[test]
     fn port_suite_skips_usb_serial_jtag_on_esp32() {
         let bridge = sync_with("esp32", &ch9102(), None);
-        let tests = port_tests(Some(caps_of("esp32")), mac_of(&bridge), &[bridge]);
+        let tests = port_tests(Some(caps_of("esp32")), mac_of(&bridge), &[bridge], None);
         assert_eq!(ids(&tests), ["port/uart-bridge", "port/usb-serial-jtag"]);
         assert_eq!(tests[0].outcome.state(), State::Pass);
         assert_eq!(
@@ -726,7 +737,7 @@ mod tests {
     #[test]
     fn port_suite_skips_when_native_not_connected() {
         let bridge = sync_with("esp32s3", &ch343(), None);
-        let tests = port_tests(Some(caps_of("esp32s3")), mac_of(&bridge), &[bridge]);
+        let tests = port_tests(Some(caps_of("esp32s3")), mac_of(&bridge), &[bridge], None);
         assert_eq!(ids(&tests), ["port/uart-bridge", "port/usb-serial-jtag"]);
         assert_eq!(tests[0].outcome.state(), State::Pass);
         assert_eq!(tests[1].outcome.state(), State::Skip);
@@ -740,7 +751,7 @@ mod tests {
     fn port_suite_has_no_uart_bridge_test_without_bridge() {
         let port = native("E8:F6:0A:F7:FF:D4");
         let sync = sync_with("esp32c6", &port, None);
-        let tests = port_tests(Some(caps_of("esp32c6")), mac_of(&sync), &[sync]);
+        let tests = port_tests(Some(caps_of("esp32c6")), mac_of(&sync), &[sync], None);
         assert_eq!(ids(&tests), ["port/usb-serial-jtag"]);
         assert_eq!(tests[0].outcome.state(), State::Pass);
     }
@@ -751,7 +762,7 @@ mod tests {
         let bridge = sync_with("esp32c6", &ch343(), None);
         let native = sync_with("esp32c6", &native("E8:F6:0A:F7:FF:D4"), None);
         let board = mac_of(&bridge);
-        let tests = port_tests(Some(caps_of("esp32c6")), board, &[bridge, native]);
+        let tests = port_tests(Some(caps_of("esp32c6")), board, &[bridge, native], None);
         assert_eq!(ids(&tests), ["port/uart-bridge", "port/usb-serial-jtag"]);
         for test in &tests {
             let outcome = &test.outcome;
@@ -773,7 +784,7 @@ mod tests {
     fn port_suite_fails_a_port_that_did_not_sync() {
         let bridge = sync_with("esp32s3", &ch343(), Some(ProbeError::Timeout));
         assert_eq!(bridge.mac, Err(SyncError::Probe(ProbeError::Timeout)));
-        let tests = port_tests(Some(caps_of("esp32s3")), None, &[bridge]);
+        let tests = port_tests(Some(caps_of("esp32s3")), None, &[bridge], None);
         let fail = &tests[0].outcome;
         assert_eq!(fail.state(), State::Fail);
         assert_eq!(
@@ -789,7 +800,7 @@ mod tests {
         let board = mac_of(&bridge);
         // Native port whose serial number is another board's MAC.
         let other = sync_with("esp32c6", &native("02:00:00:00:00:01"), None);
-        let tests = port_tests(Some(caps_of("esp32c6")), board, &[bridge, other]);
+        let tests = port_tests(Some(caps_of("esp32c6")), board, &[bridge, other], None);
         assert_eq!(tests[0].outcome.state(), State::Pass);
         assert_eq!(tests[1].outcome.state(), State::Fail);
         assert_eq!(
@@ -802,7 +813,7 @@ mod tests {
             .unwrap()
             .with_mac(Mac([0x02, 0, 0, 0, 0, 2]));
         let wrong = sync_port(&mut probe, &ch343());
-        let tests = port_tests(Some(caps_of("esp32c6")), board, &[wrong]);
+        let tests = port_tests(Some(caps_of("esp32c6")), board, &[wrong], None);
         assert_eq!(tests[0].outcome.state(), State::Fail);
         assert_eq!(
             tests[0].outcome.reason().map(SafeText::as_str),
@@ -815,7 +826,7 @@ mod tests {
         let bridge = sync_with("esp32", &ch9102(), None);
         let board = mac_of(&bridge);
         let odd = sync_with("esp32", &native("1C:C3:AB:D2:25:B4"), None);
-        let tests = port_tests(Some(caps_of("esp32")), board, &[bridge, odd]);
+        let tests = port_tests(Some(caps_of("esp32")), board, &[bridge, odd], None);
         let outcome = &tests[1].outcome;
         assert_eq!(outcome.state(), State::Fail);
         let finding = outcome.finding().unwrap();
@@ -883,7 +894,7 @@ mod tests {
         let caps = caps_of(fixture);
         let mut run = Run::new("0.1.0", empty_board(), catalog(Some(caps), true));
         let sync = sync_port(&mut probe, &ch343());
-        for test in port_tests(Some(caps), mac_of(&sync), &[sync]) {
+        for test in port_tests(Some(caps), mac_of(&sync), &[sync], None) {
             run.finish(test.id, test.outcome).unwrap();
         }
         let result = run_suites(&mut probe, caps, clock, &mut run, &mut |_| {});

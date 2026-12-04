@@ -18,6 +18,37 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-04
+
+The ESP32-P4 now passes every identification test on the bench boards: no SKIP and no "unknown".
+The ESP32-P4 joins the v0.2 acceptance criteria.
+
+### Fixed
+- ESP32-P4 `efuse/embedded-flash` was a SKIP; it now reads "none": no ESP32-P4 part has in-package
+  flash (datasheet v0.7, Table 1-1), even though its eFuse map has no flash field.
+- ESP32-P4 `efuse/psram` read "unknown size"; it now reads "32 MB in package (AP)". No Espressif
+  source maps the P4 PSRAM codes yet, so the code is **adopted from the bench** (two v3.2 boards,
+  32 MB AP Memory per the factory app) and marked as such in the table; v0.2 will measure the
+  PSRAM on the board and confirm it.
+- ESP32-P4 silicon v3.1 and later enters download mode with the flash powered off, and espflash
+  4.5.0 powers it only on v3.1/v3.2. On a later revision a blank JEDEC ID is now a SKIP "flash not
+  powered: …" instead of a false FAIL "no flash answered RDID".
+- With `--port` on a bridge, `port/usb-serial-jtag` said "native USB not connected on this board"
+  even with the native port plugged in; it now says "not tested: --port selects <port>" (#96).
+
+### Added
+- A port held by the app's USB OTG (`303A:4001`) now says how to test its board: hold BOOT, press
+  RST, release BOOT (download mode). Boards with only the native USB, such as the ESP32-P4
+  WT9932P4-TINY, had no other way in.
+
+### Documentation
+- PRD v0.2: ESP32-P4 in the acceptance criteria (measured PSRAM against the adopted code, cores,
+  clock, time goal) and its risks. ADR-012 amendment: one test image per silicon family (P4 v3.x
+  and v0.x/v1.x), chosen by the ROM revision. ADR-004 amendment: capability values per silicon
+  revision.
+- Manual: a real ESP32-P4 session (native USB only, OTG board listed with the hint) and what
+  `--port` does to the native port's test.
+
 ## [0.1.2] - 2026-12-04
 
 ESP32-P4 validated on two bench boards (silicon v3.2). ESP32-H2 stays in the chip table and gets its
@@ -157,7 +188,8 @@ the guard rails that v0.1 builds on.
 - ADR-001 accepted: inside ESP-IDF, `-Wall -Wextra -Werror` needs the warnings the IDF disables
   re-enabled one by one as `-Werror=<x>`.
 
-[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.0.1...v0.1.0

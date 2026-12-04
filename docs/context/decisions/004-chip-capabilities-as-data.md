@@ -16,6 +16,13 @@ CONFIG_IDF_TARGET_...` pelo firmware torna cada chip novo uma caça ao tesouro.
   `SOC_IEEE802154_SUPPORTED`, `SOC_USB_SERIAL_JTAG_SUPPORTED`…) e Kconfig.
 - Teste que não se aplica ao chip é **SKIP com motivo**, nunca FAIL e nunca omitido.
 
+### Emenda de 2026-12-04: valor por revisão de silício
+Um campo da tabela pode depender da revisão do silício, não só do chip (ESP32-P4: 400 MHz na v3.x,
+360 MHz na v0.x/v1.x, ESP-IDF `Kconfig.cpu`). O valor continua sendo dado na linha do chip, com
+fonte, como uma lista de faixas de revisão; o runner usa a faixa da revisão lida em `rom/revision`.
+Sem revisão lida, vale o valor da família mais nova, marcado `variable` (nunca FAIL por ele).
+Implementado quando o primeiro teste depender dele (`cpu/clock`, v0.2, #85).
+
 ## Consequências
 - Adicionar o H2 (ou outro chip) = uma linha na tabela + build do firmware para o alvo.
 - A ficha da placa (painel "Board") sai da mesma tabela.

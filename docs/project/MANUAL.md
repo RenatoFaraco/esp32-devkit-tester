@@ -197,9 +197,16 @@ ser `303A:1001`, com o MAC no número de série, e a placa passa a ser testada p
 
 Uma placa que **só** tem a USB nativa, sem ponte (como a ESP32-P4 WT9932P4-TINY, cujo app de
 fábrica liga o OTG), fica então sem nenhuma porta que o testador possa abrir: ela aparece em
-*Other ports* e nada é testado. Sem gravar nada, ponha a placa em **modo download**: segure BOOT,
-aperte e solte RST, solte BOOT. A ROM traz o USB-Serial/JTAG de volta (`303A:1001`), a placa é
-testada, e o reset do fim a devolve ao app dela.
+*Other ports*, e o testador diz o que fazer embaixo dela. Sem gravar nada, ponha a placa em **modo
+download**: segure BOOT, aperte e solte RST, solte BOOT. A ROM traz o USB-Serial/JTAG de volta
+(`303A:1001`), a placa é testada, e o reset do fim a devolve ao app dela. Duas P4 da bancada, uma
+com a USB-Serial/JTAG (`COM24`) e outra com o app de fábrica em OTG (`COM14`):
+
+![duas ESP32-P4, uma com o OTG do app](manual/img/p4_otg_list.svg)
+
+E a P4 testada pela USB nativa, sem ponte: 10/10.
+
+![relatório da ESP32-P4](manual/img/p4_otg_report.svg)
 
 ### 3.3 Porta ocupada por outro programa
 
@@ -267,7 +274,10 @@ no stderr, com o `--port` pronto para copiar, e sai com código 2:
 ![duas placas no --no-tui](manual/img/two_boards_text.svg)
 
 `--port` aceita o **nome da porta** (`COM13`), o **número de série USB** ou o **MAC**
-(`e8:f6:0a:f7:ff:d4`, em qualquer caixa, com ou sem separador). Ele testa só aquela porta.
+(`e8:f6:0a:f7:ff:d4`, em qualquer caixa, com ou sem separador). Ele testa só aquela porta: com
+`--port` na ponte, o `usb-serial-jtag` sai SKIP `not tested: --port selects COM13` se a nativa da
+mesma placa estiver ligada, e `native USB not connected on this board` se não estiver. Para testar
+as duas portas, rode sem `--port`.
 
 ### 4.3 JSON (`--json`)
 

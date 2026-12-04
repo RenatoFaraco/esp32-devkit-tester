@@ -41,6 +41,9 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
       parte 2 (`devkit-tester` igual ao `esptool`), alvo na matriz de build do firmware. ✅ 2026-12-02
 - [x] **ESP32-P4** (#31) — `v0.1.2` (milestone "v0.1.2 · ESP32-P4"): mesma lista, mais o
       `sdkconfig.defaults.esp32p4` para silício v3.x. ✅ 2026-12-04
+- [x] **ESP32-P4 sem SKIP** — `v0.1.3` (milestone "v0.1.3 · ESP32-P4 fixes"): flash "none" pelo
+      datasheet, código de PSRAM adotado da bancada, energia da flash por revisão, dica da placa
+      só-OTG, #96. A P4 entra nos critérios da v0.2. ✅ 2026-12-04
 - [ ] **ESP32-H2:** mesma lista, quando a placa for comprada
 - **Pronto quando (cada chip):** critério 1 do PRD v0.1 vale também para ele → release.
 

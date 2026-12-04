@@ -434,7 +434,7 @@ fn list_screen_snapshot_with_other_ports() {
     ]));
     app.on_event(found(ch343("COM13"), C6_MAC, "esp32c6"));
     let lines = screen_lines(&app);
-    let body: Vec<&str> = lines[2..13].iter().map(String::as_str).collect();
+    let body: Vec<&str> = lines[2..15].iter().map(String::as_str).collect();
     assert_eq!(
         body,
         [
@@ -445,6 +445,9 @@ fn list_screen_snapshot_with_other_ports() {
             "",
             " Other ports (not tested)",
             "   · COM14  303A:4001        Espressif USB from the app firmware (USB OTG)",
+            // What to do, so a board with only the native USB (ESP32-P4) can be tested.
+            "                             └ to test it: hold BOOT, press RST, release BOOT",
+            "                               (download mode)",
             "   · COM5   1234:5678        unknown device",
             "",
             " 1 board · 2 ports · 0 not identified · 2 other",

@@ -198,9 +198,16 @@ same S3 after flashing a hello world:
 
 A board that has **only** the native USB and no bridge (such as the ESP32-P4 WT9932P4-TINY, whose
 factory app turns on OTG) then has no port the tester can open: it is listed under *Other ports*
-and nothing is tested. Without flashing anything, put it in **download mode**: hold BOOT, press
-and release RST, release BOOT. The ROM brings the USB-Serial/JTAG back (`303A:1001`), the board is
-tested, and the final reset returns it to its app.
+and the tester says what to do under it. Without flashing anything, put it in **download mode**:
+hold BOOT, press and release RST, release BOOT. The ROM brings the USB-Serial/JTAG back
+(`303A:1001`), the board is tested, and the final reset returns it to its app. Two bench P4
+boards, one on its USB-Serial/JTAG (`COM24`) and one with its factory app on OTG (`COM14`):
+
+![two ESP32-P4 boards, one with the app's OTG](manual/img/p4_otg_list.svg)
+
+And the P4 tested through its native USB, with no bridge: 10/10.
+
+![ESP32-P4 report](manual/img/p4_otg_report.svg)
 
 ### 3.3 Port in use by another program
 
@@ -267,7 +274,10 @@ them on stderr, with the `--port` value ready to copy, and exits with code 2:
 ![two boards in --no-tui](manual/img/two_boards_text.svg)
 
 `--port` takes the **port name** (`COM13`), the **USB serial number** or the **MAC**
-(`e8:f6:0a:f7:ff:d4`, any case, with or without separators). It tests only that port.
+(`e8:f6:0a:f7:ff:d4`, any case, with or without separators). It tests only that port: with
+`--port` on the bridge, `usb-serial-jtag` is a SKIP `not tested: --port selects COM13` when the
+same board's native port is plugged in, and `native USB not connected on this board` when it is
+not. To test both ports, run without `--port`.
 
 ### 4.3 JSON (`--json`)
 

@@ -1,0 +1,176 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-12-04T04:03:12Z",
+    "host_version": "0.1.2",
+    "note": "Two ESP32-P4 WT9932P4-TINY (silicon v3.2): 80:f1:b2:d7:25:dc on its USB-Serial/JTAG, 80:f1:b2:d7:2f:d6 with the factory app's USB OTG (303A:4001)",
+    "port": null,
+    "run": true
+  },
+  "ports": [
+    {
+      "name": "COM14",
+      "usb": {
+        "vid": "303A",
+        "pid": "4001",
+        "serial": "123456",
+        "manufacturer": "Microsoft",
+        "product": "Dispositivo Serial USB (COM14)",
+        "interface": 0
+      }
+    },
+    {
+      "name": "COM24",
+      "usb": {
+        "vid": "303A",
+        "pid": "1001",
+        "serial": "80:F1:B2:D7:25:DC",
+        "manufacturer": "Microsoft",
+        "product": "Dispositivo Serial USB (COM24)",
+        "interface": 0
+      }
+    }
+  ],
+  "identified": [],
+  "report": {
+    "board": {
+      "chip": {
+        "description": null,
+        "name": "ESP32-P4",
+        "revision": {
+          "major": 3,
+          "minor": 2
+        },
+        "target": "esp32p4"
+      },
+      "mac": "80:f1:b2:d7:25:dc",
+      "ports": [
+        {
+          "bridge_model": null,
+          "kind": "native",
+          "pid": "1001",
+          "primary": true,
+          "usb_serial": "80:F1:B2:D7:25:DC",
+          "vid": "303A"
+        }
+      ]
+    },
+    "hard_reset": {
+      "done": true,
+      "reason": null
+    },
+    "schema_version": 1,
+    "summary": {
+      "failed": 0,
+      "passed": 10,
+      "skipped": 0,
+      "total": 10
+    },
+    "tests": [
+      {
+        "duration_ms": 345,
+        "expected": "80:f1:b2:d7:25:dc",
+        "finding": null,
+        "name": "usb-serial-jtag",
+        "read": "80:f1:b2:d7:25:dc",
+        "reason": null,
+        "state": "pass",
+        "suite": "port"
+      },
+      {
+        "duration_ms": 0,
+        "expected": "security info chip id 18",
+        "finding": null,
+        "name": "chip-identity",
+        "read": "security info chip id 18",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 1,
+        "expected": null,
+        "finding": null,
+        "name": "revision",
+        "read": "v3.2",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": "40 MHz",
+        "finding": null,
+        "name": "crystal",
+        "read": "40 MHz",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 1,
+        "expected": "80:f1:b2:d7:25:dc",
+        "finding": null,
+        "name": "mac-efuse-reg",
+        "read": "80:f1:b2:d7:25:dc",
+        "reason": null,
+        "state": "pass",
+        "suite": "rom"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "package",
+        "read": "package 0",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 1,
+        "expected": null,
+        "finding": null,
+        "name": "psram",
+        "read": "32 MB in package (AP)",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "embedded-flash",
+        "read": "none",
+        "reason": null,
+        "state": "pass",
+        "suite": "efuse"
+      },
+      {
+        "duration_ms": 4,
+        "expected": null,
+        "finding": null,
+        "name": "jedec-id",
+        "read": "0x464018",
+        "reason": null,
+        "state": "pass",
+        "suite": "flash"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "size",
+        "read": "16 MB",
+        "reason": null,
+        "state": "pass",
+        "suite": "flash"
+      }
+    ],
+    "tool": {
+      "name": "devkit-tester",
+      "version": "0.1.2"
+    }
+  }
+}

@@ -609,10 +609,19 @@ pub(crate) fn select_port(ports: &[PortDesc], wanted: &str) -> Result<PortDesc, 
             }
             Err(message)
         }
-        [port] => match classify(port).not_tested_reason() {
-            None => Ok((*port).clone()),
-            Some(reason) => Err(format!("{} is never tested: {reason}", safe(&port.name))),
-        },
+        [port] => {
+            let class = classify(port);
+            match class.not_tested_reason() {
+                None => Ok((*port).clone()),
+                Some(reason) => {
+                    let mut text = format!("{} is never tested: {reason}", safe(&port.name));
+                    if let Some(hint) = class.not_tested_hint() {
+                        text.push_str(&format!("; {hint}"));
+                    }
+                    Err(text)
+                }
+            }
+        }
         several => {
             let names: Vec<String> = several
                 .iter()
@@ -646,7 +655,8 @@ fn board_of_port(session: &Session, wanted: &str, stderr: &mut dyn Write) -> Opt
     );
     let found = session.identify(vec![port.clone()], stderr)?;
     match board_of_identified(&port, wanted, found.first()) {
-        Ok(board) => Some(board),
+        // A bridge chosen by --port: its board's native port may be plugged in but left out.
+        Ok(board) => Some(board.noting_native_left_out(&session.ports)),
         Err(message) => {
             let _ = write!(stderr, "{message}");
             None
@@ -746,8 +756,12 @@ pub(super) fn pick_only_board(
         [] => {
             let mut text = "devkit-tester: no ESP32 board found\n".to_owned();
             for port in &grouping.others {
-                let reason = classify(port).not_tested_reason().unwrap_or_default();
+                let class = classify(port);
+                let reason = class.not_tested_reason().unwrap_or_default();
                 text.push_str(&format!("  {} not tested: {reason}\n", safe(&port.name)));
+                if let Some(hint) = class.not_tested_hint() {
+                    text.push_str(&format!("    {hint}\n"));
+                }
             }
             Err(text)
         }

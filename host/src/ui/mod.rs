@@ -1040,6 +1040,24 @@ fn draw_list(frame: &mut Frame, app: &App, area: Rect) {
                 )),
                 Span::styled(reason, gray()),
             ]));
+            if let Some(hint) = class.not_tested_hint() {
+                // Under the reason column, wrapped like the identification failures above.
+                let indent = 3 + 1 + 1 + name_width + 1 + MODEL_COLUMN + 1;
+                let words = hint.split_whitespace().map(|word| (word, gray()));
+                let rows = report_view::wrap_words(
+                    words,
+                    usize::from(area.width)
+                        .saturating_sub(1)
+                        .saturating_sub(indent + 2)
+                        .max(10),
+                );
+                for (index, row) in rows.into_iter().enumerate() {
+                    let lead = if index == 0 { "└ " } else { "  " };
+                    let mut line = vec![Span::raw(" ".repeat(indent)), Span::styled(lead, gray())];
+                    line.extend(row);
+                    lines.push(Line::from(line));
+                }
+            }
         }
     }
 
