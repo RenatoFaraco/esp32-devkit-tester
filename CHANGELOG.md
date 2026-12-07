@@ -18,6 +18,21 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-06
+
+The ESP32-H2 is validated on two bench boards (silicon v0.1 and v1.2): 11/11 with the CH343 bridge
+and the native USB, and the in-package flash now reads its size and vendor.
+
+### Added
+- ESP32-H2 validated (#100): chip, revision, 32 MHz crystal, MAC and flash match `esptool` on the
+  v0.1 board (probe fixture `esp32h2.json`); the v1.2 board gives the same sheet. One ESP-IDF
+  v5.5.2 image covers H2 silicon v0.0–v1.99, and the firmware CI now builds 7 targets.
+
+### Fixed
+- ESP32-H2 `efuse/embedded-flash` read "unknown size"; it now reads "4 MB (GD)". The H2 row had
+  no eFuse codes: `FLASH_CAP` 1/2/3 = 4/2/1 MB and `FLASH_VENDOR` 1–4 = XMC/GD/FM/TT, from esptool
+  `master` (`targets/esp32h2.py`); the JEDEC ID `0xC84016` (GigaDevice, 4 MB) agrees.
+
 ## [0.1.3] - 2026-12-04
 
 The ESP32-P4 now passes every identification test on the bench boards: no SKIP and no "unknown".
@@ -188,7 +203,8 @@ the guard rails that v0.1 builds on.
 - ADR-001 accepted: inside ESP-IDF, `-Wall -Wextra -Werror` needs the warnings the IDF disables
   re-enabled one by one as `-Werror=<x>`.
 
-[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/RenatoFaraco/esp32-devkit-tester/compare/v0.1.0...v0.1.1

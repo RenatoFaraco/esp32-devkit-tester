@@ -669,11 +669,14 @@ static EFUSE_ROWS: [EfuseRow; 7] = [
     EfuseRow {
         target: "esp32h2",
         package: &[part(efuse::esp32h2::PKG_VERSION)],
+        // esptool master (a6a4ea0e) targets/esp32h2.py get_chip_features and get_flash_vendor:
+        // v4.12.dev1 does not decode these fields and the yaml has no dict. Same bits in the
+        // ESP-IDF v5.5.2 eFuse maps for v0.0-v1.1 and v1.2+ (BLK1 bits 120 and 125).
         flash: MemSource::Fields {
             cap: &[part(efuse::esp32h2::FLASH_CAP)],
-            sizes_mb: &[],
+            sizes_mb: &[(1, 4), (2, 2), (3, 1)],
             vendor: Some(&[part(efuse::esp32h2::FLASH_VENDOR)]),
-            vendors: &[],
+            vendors: &[(1, "XMC"), (2, "GD"), (3, "FM"), (4, "TT")],
         },
         psram: MemSource::Absent,
         flash_power: None,
@@ -854,7 +857,7 @@ mod tests {
     #[test]
     fn efuse_table_decodes_the_fixture_dumps() {
         for target in [
-            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4", "esp32h2",
         ] {
             let Dump { blocks, json } = dump(target);
             let row = efuse_row(target).unwrap();

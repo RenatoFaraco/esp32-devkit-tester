@@ -1,6 +1,6 @@
 # Compatibilidade por chip — o que o testador faz em cada ESP32
 
-> Atualizado em 2026-12-04 (release `v0.1.3`; M2 em andamento). Mudou o que um chip suporta, o
+> Atualizado em 2026-12-06 (release `v0.1.4`; M2 em andamento). Mudou o que um chip suporta, o
 > que o testador implementa ou o que a bancada validou? Atualize esta matriz **no mesmo PR**, e a
 > tabela resumida do `README.md` com ela.
 
@@ -46,7 +46,7 @@ com motivo `not run: …`). `untested` nunca é anunciado como suporte confirmad
 | ESP32-C6 | sim | DevKit C6 | `validated` |
 | ESP32-S3 | sim | DevKit S3 (S3R8) | `validated` |
 | ESP32-P4 | sim | duas WT9932P4-TINY, silício v3.2 (#31) | `validated` (`v0.1.2`; sem SKIP desde a `v0.1.3`) |
-| ESP32-H2 | sim | ainda não comprada | `untested` (sem data) |
+| ESP32-H2 | sim | duas placas H2FH4, silício v0.1 e v1.2 (#100) | `validated` (`v0.1.4`) |
 | ESP32-S2, ESP32-C2, ESP32-C61, ESP8266 | **não** | — | **fora do escopo**: o host diz "<chip> is not in the capability table" e não testa nada |
 
 Entrar um chip novo = linha em `chips.rs` com fonte + alvo na matriz de build do firmware + bring-up
@@ -56,15 +56,15 @@ em `hardware.md` (ADR-004). Pertencer à família ESP32 não basta para constar 
 
 Ordem das colunas = ordem da tabela do host. Notas numeradas no fim da seção.
 
-### v0.1 — Identificar (entregue, `v0.1.0`; C5 em `v0.1.1`, P4 em `v0.1.2`)
+### v0.1 — Identificar (entregue, `v0.1.0`; C5 em `v0.1.1`, P4 em `v0.1.2`, H2 em `v0.1.4`)
 
 | Teste | ESP32 | C3 | C5 | C6 | S3 | P4 | H2 |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `port/uart-bridge` ¹ | validated | validated | validated | validated | validated | untested ¹² | untested |
-| `port/usb-serial-jtag` | n/a ² | validated | validated | validated | validated ³ | validated ³ | untested |
-| `rom/*` (identidade, revisão, cristal, MAC no eFuse) | validated | validated | validated | validated | validated | validated | untested |
-| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | validated ¹³ | untested |
-| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated ¹⁴ | untested |
+| `port/uart-bridge` ¹ | validated | validated | validated | validated | validated | untested ¹² | validated |
+| `port/usb-serial-jtag` | n/a ² | validated | validated | validated | validated ³ | validated ³ | validated |
+| `rom/*` (identidade, revisão, cristal, MAC no eFuse) | validated | validated | validated | validated | validated | validated | validated |
+| `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | validated ¹³ | validated ¹⁶ |
+| `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated ¹⁴ | validated |
 
 ### v0.2 — Testes na placa (M2, corrente)
 
@@ -94,7 +94,8 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
 | IEEE 802.15.4 (v0.4) | n/a | n/a | planned | planned | n/a | n/a | planned |
 
 ### Notas
-1. Existe só quando a placa tem ponte USB-UART (camada placa). Validado com CH9102, CH340, CH340K e CH343.
+1. Existe só quando a placa tem ponte USB-UART (camada placa). Validado com CH9102, CH340, CH340K e CH343
+   (CH343 também na H2).
 2. O ESP32 original não tem USB-Serial/JTAG: SKIP "chip has no USB-Serial/JTAG; JTAG needs an
    external probe (GPIO12-15)".
 3. Com um app que usa USB OTG, a porta é `303A:4001` e o teste sai SKIP (camada placa);
@@ -128,11 +129,13 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
 15. P4: imagem por família de silício (ADR-012, emenda de 2026-12-04) e clock por revisão (ADR-004,
     emenda): v3.x `planned` com critério; v0.x/v1.x `untested` (sem placa); revisão sem imagem →
     SKIP "no test image for ESP32-P4 v<rev>".
+16. Validado nas duas H2 da bancada (v0.1 e v1.2: 4 MB GD no encapsulamento, sem PSRAM); os
+    outros códigos (2 e 1 MB; XMC, FM, TT) vêm do esptool `master` e não foram vistos numa placa.
 
 ## 5. Ambiente das validações
 
 Tudo o que está `validated` foi conferido em Windows 11 + PowerShell, placas ligadas direto no PC
-(sem hub; nas C5 a ligação não foi registrada), host da `main` da data registrada, ESP-IDF v5.5.2 e `esptool` v4.12.dev1 como
+(sem hub; nas C5 e nas H2 a ligação não foi registrada), host da `main` da data registrada, ESP-IDF v5.5.2 e `esptool` v4.12.dev1 como
 referência. Datas, MAC de cada placa e saídas: `hardware.md`; fatos de referência por chip:
 `host/tests/fixtures/<chip>.json`. Linux compila e passa nos testes do host no CI, mas nenhuma
 placa foi validada fora do Windows (ADR-007).

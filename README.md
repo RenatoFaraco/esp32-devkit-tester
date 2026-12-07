@@ -4,7 +4,7 @@
 chip alive, do the UART and JTAG ports work, do the eFuses, flash and PSRAM match what the
 board claims, and what exactly is on it.
 
-> **Status:** **v0.1.2** (released) identifies the board through the chip's ROM bootloader and
+> **Status:** **v0.1.4** (released) identifies the board through the chip's ROM bootloader and
 > tests every port, **read-only**, with a Jest-style report, a board sheet and `--no-tui`/`--json`
 > for scripts. **v0.2** (on-target memory, flash and CPU tests) is in development and not released
 > yet. See the [roadmap](docs/project/ROADMAP.md) and the [user manual](docs/project/MANUAL.en.md).
@@ -23,7 +23,7 @@ board claims, and what exactly is on it.
 | ESP32-C6 | ✅ validated | planned | planned |
 | ESP32-S3 | ✅ validated | planned | planned |
 | ESP32-P4 | ✅ validated (v0.1.2; v0.1.3 reads the PSRAM size, silicon v3.x) | planned (in the v0.2 acceptance criteria) | planned |
-| ESP32-H2 | in the chip table, not yet validated (no board yet) | after identify is validated | planned |
+| ESP32-H2 | ✅ validated (v0.1.4; silicon v0.1 and v1.2) | after identify is validated (not in the v0.2 acceptance criteria) | planned |
 | ESP32-S2, C2, C61 | **not supported**: reported as "not in the capability table" | — | — |
 
 "Validated" means the report matches `esptool` on a real board of that family

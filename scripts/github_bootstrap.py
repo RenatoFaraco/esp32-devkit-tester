@@ -23,8 +23,7 @@ REPO = "RenatoFaraco/esp32-devkit-tester"
 APPLY = "--apply" in sys.argv
 
 # Chips on the bench (docs/context/hardware.md); one `chip:<name>` label each.
-# On the bench: ESP32, C3, C5, C6, S3, P4. H2 not bought yet
-# (label now, bring-up issue when a board exists).
+# On the bench: ESP32, C3, C5, C6, S3, P4, H2 (the H2 bring-up issue, #100, was opened with gh).
 CHIPS = [
     ("esp32", "ESP32"),
     ("esp32c3", "ESP32-C3"),
@@ -70,6 +69,11 @@ MILESTONES = [
     (
         "v0.1.3 · ESP32-P4 fixes",
         "v0.1.3 — ESP32-P4 identification with no SKIP and no unknown: in-package flash from the datasheet, PSRAM code adopted from the bench, flash power per silicon revision, download-mode hint for OTG-only boards, honest --port SKIP (#96).",
+        "closed",
+    ),
+    (
+        "v0.1.4 · ESP32-H2",
+        "v0.1.4 — Bring-up and validation of the ESP32-H2 on real boards (silicon v0.1 and v1.2). One patch release per chip as boards arrive.",
         "closed",
     ),
     (

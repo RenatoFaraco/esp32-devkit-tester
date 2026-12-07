@@ -14,7 +14,7 @@
 | ESP32-C6 | DevKit ESP32-C6 (modelo exato a confirmar), chip ESP32-C6 QFN40 sem flash embutida | RISC-V HP + LP | Wi-Fi 6 2,4 GHz, BLE 5, 802.15.4 | sim | UART via CH343 (`1A86:55D3`) + USB nativo (`303A:1001`) | 16 MB externa (JEDEC `68` `4018`), sem PSRAM | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-S3 | DevKit ESP32-S3 (modelo exato a confirmar), chip ESP32-S3 QFN56 com PSRAM embutida (eFuse: 8 MB, AP 3,3 V, 85 °C → provável ESP32-S3R8) | Xtensa LX7 ×2 | Wi-Fi 4, BLE 5 | sim (+ USB OTG) | UART via CH343 (`1A86:55D3`) + USB nativo; com o firmware de demonstração a USB aparece como OTG (`303A:4001`) | 16 MB externa quad 3,3 V (JEDEC `68` `4018`), PSRAM 8 MB embutida | v0.2 | 2026-11-26 (parte 1) · 2026-11-27 (parte 2) |
 | ESP32-P4 | Duas placas Wireless-Tag WT9932P4-TINY (nome dado pelo app de fábrica `wt_factory_esp32p4`; confirmar na serigrafia), chip ESP32-P4 pacote 0 | RISC-V ×2 (HP) + LP | nenhum no chip (DevKits usam um coprocessador de rádio) | sim (+ USB OTG HS) | só USB nativo (`303A:1001`), sem ponte USB-UART; com o app de fábrica a USB vira OTG (`303A:4001`) | 16 MB externa (JEDEC `46` `4018`), PSRAM no encapsulamento: 32 MB AP pelo app de fábrica (o eFuse só diz "presente") | v3.2 | 2026-12-04 (partes 1 e 2) |
-| ESP32-H2 | não comprada | RISC-V ×1 | BLE 5, 802.15.4 (sem Wi-Fi) | sim | a preencher | a preencher | — | — |
+| ESP32-H2 | Duas placas H2 (modelo exato a confirmar), chip ESP32-H2 com flash embutida (eFuse: `FLASH_CAP` = 1 → 4 MB, `FLASH_VENDOR` = 2 → GD, `TEMP` = 1 → ESP32-H2FH4 pela nomenclatura do esptool `master`; a v1.2 deve ser a variante "S", ESP32-H2FH4S) | RISC-V ×1 | BLE 5, 802.15.4 (sem Wi-Fi) | sim | UART via CH343 (`1A86:55D3`) + USB nativo (`303A:1001`) | 4 MB embutida (JEDEC `C8` `4016`), sem PSRAM | v0.1 e v1.2 | 2026-12-06 (partes 1 e 2) |
 
 Referências de cada placa (chip, eFuses, flash): `host/tests/fixtures/<chip>.json`, com a versão
 do esptool e os comandos exatos. Fontes: [ESP32 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf),
@@ -22,7 +22,8 @@ do esptool e os comandos exatos. Fontes: [ESP32 Datasheet](https://www.espressif
 [ESP32-C5 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c5_datasheet_en.pdf),
 [ESP32-C6 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf),
 [ESP32-S3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf),
-[ESP32-P4 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf)
+[ESP32-P4 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf),
+[ESP32-H2 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-h2_datasheet_en.pdf)
 (variantes e nomenclatura de pacote/flash).
 
 Tudo nas colunas "datasheet" deve ser confirmado contra o datasheet/TRM de cada chip ao
@@ -36,7 +37,7 @@ preencher a linha (citar a fonte na issue de bring-up).
 | `10C4:EA60` | Silicon Labs CP210x | ponte USB-UART comum em DevKitC |
 | `1A86:7523` | WCH CH340 | placas C5 da bancada (driver `CH341SER`); **sem número de série USB** |
 | `1A86:7522` | WCH CH340K | placa C3 da bancada (driver `CH341SER`); **sem número de série USB**: o ID do Windows é a posição no hub |
-| `1A86:55D3` / `1A86:55D4` | WCH CH343 / CH9102 | `55D3` = CH343 na placa S3, `55D4` = CH9102 na placa ESP32 (as duas com driver `CH343SER`); **as duas têm número de série USB**, que identifica a ponte, não o chip (ADR-008) |
+| `1A86:55D3` / `1A86:55D4` | WCH CH343 / CH9102 | `55D3` = CH343 nas placas C6, S3 e H2, `55D4` = CH9102 na placa ESP32 (as duas com driver `CH343SER`); **as duas têm número de série USB**, que identifica a ponte, não o chip (ADR-008) |
 | `0403:6010` | FTDI FT2232 | ESP-Prog: um canal JTAG + um canal UART |
 
 Conferir cada linha com o Gerenciador de Dispositivos ao fazer o bring-up.
@@ -175,6 +176,32 @@ como entrou: prova de hash da flash na seção seguinte.
 - **Firmware de teste:** o IDF v5.5.2 compila para P4 **rev < v3.0** por padrão (máx. v1.99), e
   essa imagem não boota numa v3.x (e vice-versa). `firmware/sdkconfig.defaults.esp32p4` fixa v3.x
   (mín. v3.0, máx. v3.99, CPU 400 MHz); o bloco eFuse v1.2 está dentro do máx. v1.99 do IDF.
+
+### ESP32-H2 (`48:31:b7:cc:fd:04` e `10:51:db:6b:ad:a8`), issue #100
+- **Portas:** nas duas, ponte CH343 (`1A86:55D3`, com número de série USB) + USB nativa
+  (`303A:1001`, serial = MAC base), agrupadas numa placa (critério 2).
+- **Resultado na `v0.1.3` (2026-12-06):** **11/11** nas duas placas pela TUI, com as duas portas
+  (capturas do dono), mas o `embedded-flash` mostrava "unknown size": a linha da H2 não tinha os
+  códigos do eFuse (o mesmo defeito da C5 na `v0.1.0`).
+- **Corrigido na `v0.1.4`:** `FLASH_CAP` 1/2/3 = 4/2/1 MB e `FLASH_VENDOR` 1–4 = XMC/GD/FM/TT
+  (esptool `master`, `targets/esp32h2.py`, commit `a6a4ea0e`; o v4.12.dev1 não decodifica esses
+  campos e mostra só "BLE, IEEE802.15.4"). A placa lê `FLASH_CAP = 1`, `FLASH_VENDOR = 2`, e o
+  JEDEC `0xC84016` (GigaDevice, 4 MB) confirma. Agora: "4 MB (GD)". Na `cc:fd:04`, pela ponte com a
+  `v0.1.4`: 10 passed + `usb-serial-jtag` SKIP só porque a nativa estava desplugada na hora.
+- **Lido:** cristal 32 MHz (o H2 não usa 40 MHz), CPU 96 MHz, flash embutida 4 MB `0xC84016`, sem
+  PSRAM; ROM id 16. Revisões diferentes: a `cc:fd:04` é v0.1 (bloco eFuse v0.3) e a `6b:ad:a8` é
+  v1.2. Na `cc:fd:04`, chip, revisão, cristal, MAC e flash iguais aos do `esptool` v4.12.dev1
+  (critério 1; fixture `esp32h2.json`). A `6b:ad:a8` não passou pelo `esptool`: a ficha dela é igual,
+  menos MAC e revisão.
+- **eFuse do H2 por revisão:** o IDF v5.5.2 tem dois mapas (v0.0–v1.1 e v1.2+), mas `FLASH_CAP`
+  (BLK1 bit 120), `FLASH_TEMP` (123), `FLASH_VENDOR` (125) e `PKG_VERSION` (128) estão nos mesmos
+  bits nos dois; o mapa novo só acrescenta campos de segurança. As duas placas são lidas pela mesma
+  linha da tabela.
+- **MAC de 8 bytes:** como a C6, o H2 tem 802.15.4 e o eFuse guarda o EUI-64 (`48:31:b7:ff:fe:cc:fd:04`);
+  o host e o número de série USB usam o MAC base de 6 bytes.
+- **Firmware de teste:** uma imagem do IDF v5.5.2 cobre H2 v0.0–v1.99 (rev mín. 0, máx. 1.99,
+  bloco eFuse máx. 0.99): as duas placas usam o mesmo build, sem `sdkconfig.defaults.esp32h2`. CI de
+  firmware com 7 alvos.
 
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`
