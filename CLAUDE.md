@@ -33,6 +33,8 @@ Português nas explicações e em `docs/`; código, nomes, commits e issues em i
   cargo test --manifest-path host/Cargo.toml --locked
   . .\scripts\Enable-Idf.ps1        # ativa o IDF (contorna Python errado, MSYSTEM, shell)
   idf.py -C firmware -B firmware/build-<alvo> -D SDKCONFIG=build-<alvo>/sdkconfig set-target <alvo> build
+  # P4 v0.x/v1.x: -B firmware/build-esp32p4-rev1, SDKCONFIG=build-esp32p4-rev1/sdkconfig e
+  #   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.p4-rev1" com set-target esp32p4
   ```
   Uma pasta e um `sdkconfig` por alvo; `SDKCONFIG` é relativo a `firmware/`, `-B` não.
 - Placas (inventário e armadilhas em `docs/context/hardware.md`): na bancada ESP32, C3, C5, C6, S3,
@@ -61,7 +63,8 @@ esp32-devkit-tester/
 │       └── hardware.md       placas reais: chip, portas, VID:PID, armadilhas
 ├── firmware/                 projeto ESP-IDF em C: um build por chip (`build-<alvo>/`)
 │   ├── CMakeLists.txt        guarda da versão do IDF (≥ 5.5.2)
-│   ├── main/                 hello (M0); flags -Werror=<x> que todo componente copia
+│   ├── main/                 imagem de teste só na RAM (spike #77) e a guarda da flash
+│   ├── cmake/                dkt_strict_warnings(): flags que todo componente nosso chama
 │   ├── components/dkt_*/     testes on-target (Unity) e o emissor de resultados
 │   └── sdkconfig.defaults[.<target>]
 ├── host/                     workspace Cargo: crate `esp32-devkit-tester`, binário `devkit-tester`
@@ -97,7 +100,8 @@ esp32-devkit-tester/
 3. Teste primeiro quando der. Host: os três comandos `cargo` do bloco "Comandos fixados".
    Firmware: build por alvo (comando acima) e, a partir da v0.2, testes Unity na placa.
    No M2, cada issue é conferida na placa que estiver ligada; a bancada com todos os chips é
-   uma issue só (#90), no fim (PRD v0.2, §8).
+   uma issue só (#90), no fim (PRD v0.2, §8). Build local só do alvo da placa ligada; a matriz
+   inteira de alvos fica para o CI de firmware.
 4. Commit pequeno por passo que funciona, Conventional Commits (`feat(host):`, `fix(fw):`…).
 5. Release: atualizar `CHANGELOG.md`, marcar o PRD da versão como entregue e promover o próximo
    de rascunho para corrente.

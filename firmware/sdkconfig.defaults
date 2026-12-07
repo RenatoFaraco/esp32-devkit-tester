@@ -1,4 +1,13 @@
 # Common Kconfig defaults for every target (applied when sdkconfig is (re)generated).
-# Target-specific defaults go in sdkconfig.defaults.<target> (e.g. sdkconfig.defaults.esp32p4,
-# needed for the P4 bring-up); idf.py merges them on top of this file.
-# Intentionally empty for now: the hello project runs on stock IDF defaults.
+# Target-specific defaults go in sdkconfig.defaults.<target>; idf.py merges them on top of this file.
+
+# The test image runs entirely in internal SRAM, loaded by the ROM bootloader (MEM_BEGIN/DATA/END)
+# and never written to the flash (ADR-012). Same base settings as the IDF's own RAM test app
+# (tools/test_apps/system/ram_loadable_app).
+CONFIG_APP_BUILD_TYPE_RAM=y
+# A panic halts the CPU: a reset would boot the user's app from flash in the middle of a test.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+# DIO is the mode every bench flash answers in; the app never touches the QE bit outside quad mode.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# SRAM is the budget (the H2 has 320 KB): optimise for size.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

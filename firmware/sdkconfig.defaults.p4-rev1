@@ -1,0 +1,6 @@
+# ESP32-P4 silicon v0.x/v1.x image (ADR-012, amendment of 2026-12-04). Not loaded automatically:
+#   idf.py -C firmware -B firmware/build-esp32p4-rev1 -D SDKCONFIG=build-esp32p4-rev1/sdkconfig
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.p4-rev1" set-target esp32p4 build
+# It goes after sdkconfig.defaults.esp32p4 (which selects v3.x) and turns that choice back.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_1=y

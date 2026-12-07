@@ -1,0 +1,3 @@
+# Original ESP32: only the "pure" RAM app fits its RAM layout (no flash driver, cache, MMU or PSRAM;
+# IDF ram_loadable_app README). Flash and PSRAM tests from the firmware are SKIP on this chip (ADR-012).
+CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y
