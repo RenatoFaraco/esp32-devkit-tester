@@ -70,15 +70,23 @@ dois alvos no mesmo diretório se atropelam:
 idf.py -C firmware -B firmware/build-esp32c6 -D SDKCONFIG=build-esp32c6/sdkconfig set-target esp32c6 build
 ```
 Alvos da bancada: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3`, `esp32p4`, `esp32h2`.
-O P4 compila para silício v3.x (`firmware/sdkconfig.defaults.esp32p4`); placa P4 v1.x não roda essa imagem.
+O P4 compila para silício v3.x (`firmware/sdkconfig.defaults.esp32p4`); placa P4 v0.x/v1.x usa a
+variante `esp32p4-rev1`:
+```powershell
+idf.py -C firmware -B firmware/build-esp32p4-rev1 -D SDKCONFIG=build-esp32p4-rev1/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.p4-rev1" set-target esp32p4 build
+```
 Atenção à assimetria: com `-C firmware`, o `-B` é relativo ao diretório atual, mas o
 `SDKCONFIG` é relativo ao projeto (`firmware/`).
 
-Gravar e ver a saída numa placa (opcional; troque a porta pela que aparece no Gerenciador de
-Dispositivos — ela muda de PC para PC):
+A imagem é um app **só de RAM** (ADR-012): **não** use `idf.py flash`, que gravaria a flash da
+placa. Para vê-la rodar, carregue-a na RAM pelo ROM (troque a porta pela que aparece no
+Gerenciador de Dispositivos; ela muda de PC para PC) e abra o monitor sem resetar:
 ```powershell
-idf.py -C firmware -B firmware/build-esp32c6 -p COM5 flash monitor     # Ctrl+] sai do monitor
+python -m esptool --port COM5 --no-stub load_ram firmware/build-esp32c6/devkit_tester_fw.bin
+idf.py -C firmware -B firmware/build-esp32c6 -p COM5 monitor --no-reset   # Ctrl+] sai
 ```
+As primeiras linhas do boot saem antes de o monitor abrir; um reset (botão RST) volta a placa
+ao app dela.
 
 ## 5. Problemas conhecidos
 

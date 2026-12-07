@@ -1,85 +1,112 @@
 /*
- * Hello firmware: prints the chip's own view of itself.
+ * RAM image spike (#77): proves the test image fits, boots from SRAM and leaves the flash alone.
  *
- * Where the data comes from, in hardware terms:
- * - Silicon revision: eFuse bits burned at the factory (WAFER_VERSION major/minor), read by
- *   esp_chip_info() from the eFuse controller's shadow registers.
- * - Flash size: the SPI flash controller issues the JEDEC "Read ID" command (0x9F) to the external
- *   (or in-package) flash chip; the capacity byte of that ID gives the size.
- * - Model, cores and features: fixed per die / package, also derived from eFuse and SoC data.
+ * How it gets here, in hardware terms: the ROM bootloader, in download mode, receives the image's
+ * segments over the serial link (MEM_BEGIN/MEM_DATA/MEM_END), writes them into internal SRAM
+ * (IRAM for code, DRAM for data) and jumps to the entry point. Nothing goes through the flash.
+ * The app's startup then plays the second-stage bootloader's part (clocks, watchdogs, and, in the
+ * full RAM app, the SPI flash controller and the cache/MMU for PSRAM).
+ *
+ * What it prints (tag DKT_SPIKE), once:
+ * - target and silicon revision (eFuse WAFER_VERSION, via esp_chip_info), and the revision range
+ *   this image was built for (P4 v3.x and v0.x/v1.x need different images, ADR-012);
+ * - internal heap free / largest block / minimum: the SRAM left for the March C- test;
+ * - PSRAM found by the startup (S3, C5, P4 builds);
+ * - flash JEDEC ID and size through the app's driver, and the flash status registers read by the
+ *   read-only guard (dkt_flash_guard.c);
+ * then "alive <n>" every second, which shows the chip did not reset.
  */
 #include <inttypes.h>
 #include <stdint.h>
 
 #include "esp_chip_info.h"
 #include "esp_err.h"
-#include "esp_flash.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 
-static const char *const DKT_TAG = "DKT_MAIN";
+#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
+#include "dkt_flash_guard.h"
+#include "esp_flash.h"
+#endif
 
-static const char *dkt_chip_model_name(esp_chip_model_t model) {
-    switch (model) {
-        case CHIP_ESP32:
-            return "ESP32";
-        case CHIP_ESP32S2:
-            return "ESP32-S2";
-        case CHIP_ESP32S3:
-            return "ESP32-S3";
-        case CHIP_ESP32C3:
-            return "ESP32-C3";
-        case CHIP_ESP32C2:
-            return "ESP32-C2";
-        case CHIP_ESP32C5:
-            return "ESP32-C5";
-        case CHIP_ESP32C6:
-            return "ESP32-C6";
-        case CHIP_ESP32C61:
-            return "ESP32-C61";
-        case CHIP_ESP32H2:
-            return "ESP32-H2";
-        case CHIP_ESP32P4:
-            return "ESP32-P4";
-        default:
-            return "unknown";
-    }
-}
+#if CONFIG_SPIRAM
+#include "esp_psram.h"
+#endif
 
-static const char *dkt_yes_no(uint32_t features, uint32_t bit) {
-    return (features & bit) != 0U ? "yes" : "no";
-}
+static const char *const DKT_TAG = "DKT_SPIKE";
 
-static void dkt_print_chip_info(void) {
+static void dkt_print_chip(void) {
     esp_chip_info_t info;
     esp_chip_info(&info);
 
-    ESP_LOGI(DKT_TAG, "build target: %s", CONFIG_IDF_TARGET);
-    ESP_LOGI(DKT_TAG, "chip model:   %s (%d)", dkt_chip_model_name(info.model), (int)info.model);
-    ESP_LOGI(DKT_TAG, "cores:        %u", (unsigned)info.cores);
-    /* revision is encoded as major * 100 + minor */
-    ESP_LOGI(DKT_TAG, "revision:     v%u.%u", (unsigned)(info.revision / 100U),
-             (unsigned)(info.revision % 100U));
-    ESP_LOGI(DKT_TAG, "wifi 2.4 GHz: %s", dkt_yes_no(info.features, CHIP_FEATURE_WIFI_BGN));
-    ESP_LOGI(DKT_TAG, "bluetooth LE: %s", dkt_yes_no(info.features, CHIP_FEATURE_BLE));
-    ESP_LOGI(DKT_TAG, "bt classic:   %s", dkt_yes_no(info.features, CHIP_FEATURE_BT));
-    ESP_LOGI(DKT_TAG, "802.15.4:     %s", dkt_yes_no(info.features, CHIP_FEATURE_IEEE802154));
-    ESP_LOGI(DKT_TAG, "emb. flash:   %s", dkt_yes_no(info.features, CHIP_FEATURE_EMB_FLASH));
-    ESP_LOGI(DKT_TAG, "emb. psram:   %s", dkt_yes_no(info.features, CHIP_FEATURE_EMB_PSRAM));
+    /* revisions are encoded as major * 100 + minor */
+    ESP_LOGI(DKT_TAG, "target %s, revision v%u.%u, cores %u", CONFIG_IDF_TARGET,
+             (unsigned)(info.revision / 100U), (unsigned)(info.revision % 100U),
+             (unsigned)info.cores);
+    ESP_LOGI(DKT_TAG, "image for revisions v%u.%u to v%u.%u", (unsigned)(CONFIG_ESP_REV_MIN_FULL / 100),
+             (unsigned)(CONFIG_ESP_REV_MIN_FULL % 100), (unsigned)(CONFIG_ESP_REV_MAX_FULL / 100),
+             (unsigned)(CONFIG_ESP_REV_MAX_FULL % 100));
+#if CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
+    ESP_LOGI(DKT_TAG, "app in RAM (pure: no flash driver, cache or PSRAM)");
+#else
+    ESP_LOGI(DKT_TAG, "app in RAM (full)");
+#endif
+    ESP_LOGI(DKT_TAG, "app_main after %" PRId64 " us", esp_timer_get_time());
 }
 
-static void dkt_print_flash_size(void) {
+static void dkt_print_memory(void) {
+    ESP_LOGI(DKT_TAG, "internal heap: free %u, largest block %u, minimum %u bytes",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+#if CONFIG_SPIRAM
+    ESP_LOGI(DKT_TAG, "psram: %u bytes", (unsigned)esp_psram_get_size());
+#else
+    ESP_LOGI(DKT_TAG, "psram: not in this image");
+#endif
+}
+
+static void dkt_print_flash(void) {
+#if CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
+    ESP_LOGI(DKT_TAG, "flash: no driver in the pure RAM app");
+#else
+    /* Two sizes: the driver's working size comes from the image header (ESPTOOLPY_FLASHSIZE; a RAM
+     * app has no bootloader to correct it), the physical one from the JEDEC capacity byte. The
+     * driver refuses addresses past the first, so the flash tests must not trust it (#86, #89). */
+    uint32_t id = 0;
     uint32_t size = 0;
-    const esp_err_t err = esp_flash_get_size(NULL, &size);
-    if (err != ESP_OK) {
-        ESP_LOGE(DKT_TAG, "esp_flash_get_size failed: %s", esp_err_to_name(err));
-        return;
+    uint32_t physical = 0;
+    const esp_err_t id_err = esp_flash_read_id(NULL, &id);
+    const esp_err_t size_err = esp_flash_get_size(NULL, &size);
+    const esp_err_t phys_err = esp_flash_get_physical_size(NULL, &physical);
+    if (id_err != ESP_OK || size_err != ESP_OK || phys_err != ESP_OK) {
+        ESP_LOGE(DKT_TAG, "flash: read id %s, get size %s, physical size %s",
+                 esp_err_to_name(id_err), esp_err_to_name(size_err), esp_err_to_name(phys_err));
+    } else {
+        ESP_LOGI(DKT_TAG, "flash: jedec 0x%06" PRIX32 ", physical %" PRIu32 " bytes, driver %" PRIu32
+                 " bytes", id, physical, size);
     }
-    ESP_LOGI(DKT_TAG, "flash size:   %" PRIu32 " bytes (%" PRIu32 " MB)", size,
-             size / (1024U * 1024U));
+    const uint32_t status = dkt_flash_guard_status();
+    if (status == UINT32_MAX) {
+        ESP_LOGW(DKT_TAG, "flash status: never read (startup did not call the guard)");
+    } else {
+        ESP_LOGI(DKT_TAG, "flash status: SR1 0x%02" PRIX32 " SR2 0x%02" PRIX32 " (left as found)",
+                 status & 0xFFU, (status >> 8) & 0xFFU);
+    }
+#endif
 }
 
 void app_main(void) {
-    dkt_print_chip_info();
-    dkt_print_flash_size();
+    dkt_print_chip();
+    dkt_print_memory();
+    dkt_print_flash();
+
+    for (uint32_t alive = 1;; alive++) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        ESP_LOGI(DKT_TAG, "alive %" PRIu32, alive);
+    }
 }

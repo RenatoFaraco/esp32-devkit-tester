@@ -5,3 +5,7 @@
 # With this off, the minimum revision becomes v3.0 and the default CPU clock 400 MHz (v1.x: 360).
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
 CONFIG_ESP32P4_REV_MIN_300=y
+
+# PSRAM in the package (HEX, 32 MB on the bench boards). A board without PSRAM still boots.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y

@@ -3,6 +3,8 @@
 cmake_minimum_required(VERSION 3.16)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# dkt_strict_warnings(): the warning flags every component of ours calls after registering.
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/dkt_strict.cmake)
 
 # Version pin (ADR-001). The IDF itself is installed outside the repo, so this guard is how the
 # project fixes the version it was validated against; CI uses the espressif/idf:v5.5.2 image.

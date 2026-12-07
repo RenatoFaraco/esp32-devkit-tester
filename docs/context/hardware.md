@@ -203,6 +203,30 @@ como entrou: prova de hash da flash na seção seguinte.
   bloco eFuse máx. 0.99): as duas placas usam o mesmo build, sem `sdkconfig.defaults.esp32h2`. CI de
   firmware com 7 alvos.
 
+### Imagem de teste na RAM (spike #77, M2)
+Placa de desenvolvimento: a H2 v0.1 (`48:31:b7:cc:fd:04`), só pela ponte CH343, 2026-12-07,
+`esptool` v4.12.dev1 `--no-stub` (`detect_chip` + `load_ram` e leitura do console na mesma
+conexão). Os números por chip ficam para a #90; o tamanho estático de cada alvo sai no resumo do
+CI de firmware (passo **Size**).
+
+| Medida (H2 v0.1) | Valor |
+|------------------|-------|
+| Imagem (`idf.py size`) | 154 KB; DIRAM usada 158 193 de 258 000 bytes (61 %) |
+| Carga pelo ROM a 115 200 | sync 0,34–0,38 s; 174 KB do `.bin` em 13,5–15,4 s (5 segmentos) |
+| Do salto ao `app_main` | 56 ms |
+| Heap interno livre no `app_main` | 159 748 bytes (156 KiB), maior bloco 147 456; o heap recupera a área que o ROM usava |
+| Flash | JEDEC `0xC84016`, física 4 MB, **driver 2 MB** (ver abaixo) |
+| Registrador de status da flash | SR1 `0x00`, SR2 `0x00`, lido pela guarda e deixado como estava |
+| Depois | hard reset pela ponte → `devkit-tester` 10 passed, `board back to its app` |
+
+- **Tamanho da flash no app RAM:** sem bootloader, o driver usa o tamanho do cabeçalho da imagem
+  (`ESPTOOLPY_FLASHSIZE`, 2 MB por padrão) e avisa `Detected size(4096k) larger than the size in
+  the binary image header(2048k)`; ele recusa endereços acima disso. O tamanho real vem de
+  `esp_flash_get_physical_size()` (byte de capacidade do JEDEC). Os testes de flash (#86) e o setor
+  em branco nos últimos 256 KiB (#89) têm de usar o físico.
+- **Armadilha do script de bancada:** o 4º argumento posicional de `esptool.cmds.detect_chip` é
+  `trace_enabled`; ligado, ele imprime todo o tráfego da carga e a deixa muitas vezes mais lenta.
+
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`
 FAIL "sync failed: port disconnected", os outros 10 `not run`, e o rodapé `✕ board not back to its

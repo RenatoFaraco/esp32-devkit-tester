@@ -272,3 +272,29 @@ família de silício**, quando o chip tiver mais de uma:
   4.5.0.
 - Que o console USB-Serial/JTAG do app RAM continua no mesmo handle depois do salto (sem
   re-enumerar) no Windows.
+
+### O que o spike do firmware (#77, 2026-12-07) respondeu
+Na placa de desenvolvimento (H2 v0.1, pela ponte) e no código do IDF v5.5.2; números em
+`hardware.md`, "Imagem de teste na RAM". Os outros chips na placa ficam na #90.
+- **Cabe e sobe:** imagem RAM completa de 154 KB na H2 (a menor SRAM da bancada), 156 KiB de heap
+  interno livre no `app_main`, 56 ms do salto ao `app_main`. Os 8 builds (7 alvos + P4 v0.x/v1.x)
+  compilam no CI, que confere tipo de app, faixa de revisões e a guarda da flash.
+- **Guarda da flash confirmada:** o startup do app RAM chama `bootloader_flash_unlock()` (o
+  `.map` mostra a chamada em `cpu_start.c.obj` e `bootloader_flash_config_<chip>.c.obj`); a versão
+  forte de `firmware/main/dkt_flash_guard.c` substitui a `weak` do IDF, só lê SR1/SR2 e o CI
+  reprova o build em que o linker ficar com a do IDF.
+- **Watchdogs dentro da imagem: resolvidos pelo IDF.** O `bootloader_init()` do app RAM liga a
+  alimentação automática do SWD (`bootloader_super_wdt_auto_feed()`) e o `init_disable_rtc_wdt`
+  (`startup_funcs.c`) desliga o RTC WDT. Continua aberto o WDT **durante a carga**, antes do salto
+  (host, #78).
+- **Achado: tamanho da flash.** Sem bootloader, o driver de flash usa o tamanho do cabeçalho da
+  imagem (2 MB) mesmo com 4 MB detectados, e recusa endereços acima dele. Os testes de flash (#86,
+  #89) usam `esp_flash_get_physical_size()`; a escolha entre corrigir o tamanho do driver e gerar a
+  imagem com o maior tamanho fica para a #86.
+- **Risco: P4 v3.x.** O CI da própria Espressif pula o app RAM na P4 rev3 (`temp_skip_ci`, IDF-14370,
+  `tools/test_apps/system/ram_loadable_app`). Compila aqui; rodar é a primeira coisa da P4 na #90.
+- **Questão aberta para a #84: modo da PSRAM da S3.** A imagem liga PSRAM octal (a S3 da bancada é
+  S3R8); placas S3 com PSRAM quad (S3R2, módulos N8R2) não seriam iniciadas por ela. Uma imagem
+  por modo, escolhida pelo eFuse da PSRAM, é o candidato.
+- **Carga a 115 200 é lenta:** 174 KB em 13,5–15,4 s na H2 pela CH343. A troca de baud (#78) é o
+  que leva a meta de tempo do PRD (≤ 30 s) ao alcance.

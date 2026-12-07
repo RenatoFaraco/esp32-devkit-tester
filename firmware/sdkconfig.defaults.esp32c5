@@ -1,0 +1,3 @@
+# The C5 supports PSRAM; the bench boards have none, so "not found" must not stop the boot.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
