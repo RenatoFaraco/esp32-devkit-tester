@@ -264,7 +264,7 @@ família de silício**, quando o chip tiver mais de uma:
 - Imagem RAM completa nas C3, C5, C6, S3 e P4 e pura no ESP32: tamanho (`idf.py size`), heap interno
   livre, e se Unity + suítes cabem. PSRAM inicializa num app RAM na S3 e na P4 (32 MB HEX).
 - `load_elf_to_ram` do espflash carrega o ELF do IDF igual ao `esptool load_ram` do `.bin` (ponto de
-  entrada, `.init_array`), nas 6 placas, pela ponte e pela nativa (a P4 só tem a nativa).
+  entrada, `.init_array`), nas 7 placas, pela ponte e pela nativa (a P4 só tem a nativa).
 - Tempo de carga a 115 200, 460 800 (CH340K, CH343, CH9102) e pela nativa; velocidade do
   `SPI_FLASH_MD5` do ROM por MB em cada chip (define o tamanho da região de comparação).
 - Se o RTC WDT do ROM dispara durante a carga pela porta nativa (C3/C5/C6/S3/P4), e o SWD na P4.

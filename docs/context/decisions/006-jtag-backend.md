@@ -14,4 +14,4 @@ JTAG embutido (C3, C5, C6, S3, P4, H2) e em sonda FTDI externa (ESP32 original).
 3. Híbrido: probe-rs onde suportar, OpenOCD como fallback.
 
 ## Critério de decisão
-Cobertura real das 6 placas da bancada, medida no início da v0.3, e impacto na distribuição.
+Cobertura real das 7 placas da bancada, medida no início da v0.3, e impacto na distribuição.
