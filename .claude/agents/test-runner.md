@@ -15,7 +15,8 @@ arquivos, **não** roda git e **não** tenta corrigir nada.
    - `cargo test --manifest-path host/Cargo.toml --locked`
    (`--locked` como no CI: falha em vez de reescrever o `Cargo.lock`; se falhar por isso, é
    lock desatualizado, não teste quebrado.)
-2. Firmware — **só** se o pedido mandar ou disser que `firmware/` mudou. Um build por alvo
+2. Firmware — **só** se o pedido mandar ou disser que `firmware/` mudou. Só o alvo da placa ligada
+   (a matriz inteira fica para o CI; regra do dono, 2026-12-07). Um build por alvo
    afetado; alvos no build hoje: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3`, `esp32p4`,
    `esp32h2`. Pelo Bash, exatamente assim (troque `<t>` nos três lugares; timeout 600000 ms):
    `powershell.exe -NoProfile -Command ". ./scripts/Enable-Idf.ps1; idf.py -C firmware -B firmware/build-<t> -D SDKCONFIG=build-<t>/sdkconfig set-target <t> build; exit $LASTEXITCODE"`

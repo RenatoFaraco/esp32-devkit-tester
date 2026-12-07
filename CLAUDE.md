@@ -100,7 +100,8 @@ esp32-devkit-tester/
 3. Teste primeiro quando der. Host: os três comandos `cargo` do bloco "Comandos fixados".
    Firmware: build por alvo (comando acima) e, a partir da v0.2, testes Unity na placa.
    No M2, cada issue é conferida na placa que estiver ligada; a bancada com todos os chips é
-   uma issue só (#90), no fim (PRD v0.2, §8).
+   uma issue só (#90), no fim (PRD v0.2, §8). Build local só do alvo da placa ligada; a matriz
+   inteira de alvos fica para o CI de firmware.
 4. Commit pequeno por passo que funciona, Conventional Commits (`feat(host):`, `fix(fw):`…).
 5. Release: atualizar `CHANGELOG.md`, marcar o PRD da versão como entregue e promover o próximo
    de rascunho para corrente.
