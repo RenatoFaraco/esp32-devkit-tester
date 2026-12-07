@@ -76,6 +76,7 @@ jobs:
             || { echo "::error::$BUILD revision range is not $min..$max"; grep 'CONFIG_ESP_REV_M' "$cfg"; exit 1; }
           if [ "$PURE" = "true" ]; then
             grep -qx 'CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y' "$cfg" || { echo "::error::$BUILD must be the pure RAM app"; exit 1; }
+            guard="pure RAM app, no flash driver"
           else
             # The link map's cross-reference table lists the defining object first: it must be our
             # read-only bootloader_flash_unlock(), never the IDF's weak one that writes the
@@ -83,8 +84,9 @@ jobs:
             grep -E '^bootloader_flash_unlock[[:space:]]' "build-$BUILD/devkit_tester_fw.map" \
               | grep -q 'libmain.a(dkt_flash_guard.c.obj)' \
               || { echo "::error::$BUILD links the IDF bootloader_flash_unlock()"; exit 1; }
+            guard="flash guard linked"
           fi
-          echo "$BUILD: RAM app, revisions $min..$max, flash guard ok"
+          echo "$BUILD: RAM app, revisions $min..$max, $guard"
 
       - name: Size
         run: |
