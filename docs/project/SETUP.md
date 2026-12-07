@@ -69,7 +69,7 @@ dois alvos no mesmo diretório se atropelam:
 ```powershell
 idf.py -C firmware -B firmware/build-esp32c6 -D SDKCONFIG=build-esp32c6/sdkconfig set-target esp32c6 build
 ```
-Alvos da bancada: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3`, `esp32p4` (H2 entra no bring-up).
+Alvos da bancada: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32s3`, `esp32p4`, `esp32h2`.
 O P4 compila para silício v3.x (`firmware/sdkconfig.defaults.esp32p4`); placa P4 v1.x não roda essa imagem.
 Atenção à assimetria: com `-C firmware`, o `-B` é relativo ao diretório atual, mas o
 `SDKCONFIG` é relativo ao projeto (`firmware/`).

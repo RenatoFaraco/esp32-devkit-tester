@@ -44,7 +44,9 @@ Cada marco termina com: CI verde, tag, `CHANGELOG.md` atualizado e este arquivo 
 - [x] **ESP32-P4 sem SKIP** — `v0.1.3` (milestone "v0.1.3 · ESP32-P4 fixes"): flash "none" pelo
       datasheet, código de PSRAM adotado da bancada, energia da flash por revisão, dica da placa
       só-OTG, #96. A P4 entra nos critérios da v0.2. ✅ 2026-12-04
-- [ ] **ESP32-H2:** mesma lista, quando a placa for comprada
+- [x] **ESP32-H2** (#100) — `v0.1.4` (milestone "v0.1.4 · ESP32-H2"): mesma lista; códigos de flash
+      do eFuse pelo esptool `master` (sem "unknown size"); uma imagem cobre o silício v0.x/v1.x.
+      ✅ 2026-12-06
 - **Pronto quando (cada chip):** critério 1 do PRD v0.1 vale também para ele → release.
 
 ## M2 · Testes na placa 🔌 — `v0.2.0` · [PRD](../context/prd/v0.2-on-target-tests.md)

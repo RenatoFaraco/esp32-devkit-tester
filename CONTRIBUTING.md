@@ -8,7 +8,7 @@ Please review our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 ## Ways to Contribute
 
-- **Bench Validation:** Help validate chips that are in the capability table but not yet bench-tested (such as ESP32-H2) by comparing `devkit-tester --no-tui --json` output against `esptool`.
+- **Bench Validation:** Help validate boards the bench has not seen yet (other modules, bridges or silicon revisions of the 7 supported chips) by comparing `devkit-tester --no-tui --json` output against `esptool`.
 - **Bug Reports & Hardware Edge Cases:** Report boards with unusual USB-UART bridges, unwired ports, or unexpected eFuse/flash behavior.
 - **Host TUI & Core (`host/`):** Improve port detection, ROM bootloader communication, or the `ratatui` terminal interface.
 - **Test Firmware (`firmware/`):** Contribute to v0.2 RAM-only on-target memory, flash, and CPU tests.
