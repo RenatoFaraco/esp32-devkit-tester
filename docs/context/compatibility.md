@@ -66,19 +66,19 @@ Ordem das colunas = ordem da tabela do host. Notas numeradas no fim da seção.
 | `efuse/*` (pacote, PSRAM e flash no encapsulamento) | validated | validated | validated ¹¹ | validated | validated | validated ¹³ | validated ¹⁶ |
 | `flash/jedec-id`, `flash/size` | validated | validated | validated | validated | validated | validated ¹⁴ | validated |
 
-### v0.2 — Testes na placa (M2, corrente)
+### v0.2 — Testes na placa (M2, corrente) ⁴
 
 | Teste | ESP32 | C3 | C5 | C6 | S3 | P4 | H2 |
 |-------|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `flash/pending-restore` (host) | planned | planned | planned | planned | planned | planned | planned ⁴ |
-| `load/ram-image` | planned (imagem pura) | planned | planned | planned | planned | planned ¹⁵ | planned ⁴ |
-| `flash/jedec-from-app`, `flash/read-crosscheck` | unsupported ⁵ | planned | planned | planned | planned | planned | planned ⁴ |
-| `flash/blank-sector-write` | unsupported ⁵ | planned | planned | planned | planned | planned | planned ⁴ |
-| `mem/sram-march` | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ ⁴ |
+| `flash/pending-restore` (host) | planned | planned | planned | planned | planned | planned | planned |
+| `load/ram-image` | planned (imagem pura) | planned | planned | planned | planned | planned ¹⁵ | planned |
+| `flash/jedec-from-app`, `flash/read-crosscheck` | unsupported ⁵ | planned | planned | planned | planned | planned | planned |
+| `flash/blank-sector-write` | unsupported ⁵ | planned | planned | planned | planned | planned | planned |
+| `mem/sram-march` | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ | limited ⁶ |
 | `mem/psram-size`, `mem/psram-march` | unsupported ⁵ | n/a | planned ⁷ | n/a | planned ⁷ | planned ⁷ | n/a |
-| `cpu/cores`, `cpu/clock` | planned | planned | planned | planned | planned | planned ¹⁵ | planned ⁴ |
-| `clock/xtal-vs-host` | planned | planned | planned | planned | planned | planned | planned ⁴ |
-| `clock/temp-sensor` | n/a ⁸ | planned | planned | planned | planned | planned | planned ⁴ |
+| `cpu/cores`, `cpu/clock` | planned | planned | planned | planned | planned | planned ¹⁵ | planned |
+| `clock/xtal-vs-host` | planned | planned | planned | planned | planned | planned | planned |
+| `clock/temp-sensor` | n/a ⁸ | planned | planned | planned | planned | planned | planned |
 
 Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa da bancada; o
 `limited` de `sram-march` é a limitação permanente da imagem RAM, não um estado provisório.
@@ -100,9 +100,8 @@ Na v0.2 todo `planned` vira `validated` só depois do critério do PRD na placa 
    external probe (GPIO12-15)".
 3. Com um app que usa USB OTG, a porta é `303A:4001` e o teste sai SKIP (camada placa);
    validado com um firmware sem OTG (`hardware.md`).
-4. A `v0.2.0` não tem critério de aceite para a H2 (PRD v0.2, "Chips"): entra depois da
-   identificação validada, na sua release. Até lá, no máximo `untested`. A P4 entrou nos critérios
-   em 2026-12-04 (decisão do dono).
+4. A C5 (2026-12-02), a P4 (2026-12-04) e a H2 (2026-12-06) entraram nos critérios da `v0.2.0` por
+   decisão do dono, depois da identificação validada (PRD v0.2, "Chips").
 5. O ESP32 original só aceita a imagem RAM **pura** (sem driver de flash, cache nem PSRAM; ADR-012):
    SKIP "the ESP32 test image runs without the flash driver". Os testes de flash pelo ROM da v0.1
    continuam rodando.
