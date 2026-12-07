@@ -388,8 +388,8 @@ fn embedded(
 mod tests {
     use super::*;
 
-    const FIXTURES: [&str; 6] = [
-        "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+    const FIXTURES: [&str; 7] = [
+        "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4", "esp32h2",
     ];
 
     fn port() -> PortDesc {
@@ -493,6 +493,17 @@ mod tests {
                 embedded_flash: None,
                 // PSRAM_CAP 2 / PSRAM_VENDOR 1 adopted from the bench (hardware.md).
                 embedded_psram: mem(32, "AP"),
+            },
+            Expected {
+                target: "esp32h2",
+                revision: (0, 1),
+                crystal_mhz: 32,
+                mac: "48:31:b7:cc:fd:04",
+                flash_id: "0xC84016",
+                flash_bytes: 4 * MB,
+                // ESP32-H2FH4: 4 MB GigaDevice in the package (esptool master).
+                embedded_flash: mem(4, "GD"),
+                embedded_psram: None,
             },
         ];
         for board in expected {

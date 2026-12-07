@@ -1,0 +1,67 @@
+{
+  "format_version": 1,
+  "captured": {
+    "date": "2026-12-06",
+    "tool": "esptool.py v4.12.dev1 / espefuse.py v4.12.dev1 (ESP-IDF v5.5.2)",
+    "commands": [
+      "python -m esptool --port <PORT> --baud 115200 --no-stub chip_id",
+      "python -m esptool --port <PORT> --baud 115200 --no-stub flash_id",
+      "python -m espefuse --port <PORT> --baud 115200 dump",
+      "python -m espefuse --port <PORT> --baud 115200 summary --format json"
+    ],
+    "by": "bring-up (issue #100)",
+    "notes": "esptool v4.12.dev1 does not decode the H2 in-package flash fields (features: 'BLE, IEEE802.15.4'); summary gives the raw codes FLASH_CAP=1, FLASH_TEMP=1, FLASH_VENDOR=2, PKG_VERSION=0, BLK_VERSION 0.3. efuse_capacity and efuse_vendor below are those codes read with esptool master targets/esp32h2.py (commit a6a4ea0e): chip ESP32-H2FH4, 4 MB GD; the JEDEC ID 0xC84016 (GigaDevice, 4 MB) agrees. The ESP-IDF v5.5.2 eFuse maps for v0.0-v1.1 and v1.2+ place these fields at the same bits."
+  },
+  "board": {
+    "model": "ESP32-H2 board with a CH343 UART port + native USB-Serial/JTAG (exact model to confirm)",
+    "ports": [
+      { "vid": "1A86", "pid": "55D3", "bridge": "CH343", "usb_serial": "5CF7089621", "driver": "CH343SER" },
+      {
+        "vid": "303A",
+        "pid": "1001",
+        "bridge": null,
+        "usb_serial": "48:31:B7:CC:FD:04",
+        "usb_serial_location": "parent composite device (USB\\VID_303A&PID_1001\\<serial>); the COM interface (MI_00) has a generated instance id",
+        "interfaces": ["MI_00 CDC serial (usbser)", "MI_02 JTAG (WinUSB)"],
+        "driver": "usbser (Microsoft)"
+      }
+    ]
+  },
+  "chip": {
+    "family": "esp32h2",
+    "description": "ESP32-H2",
+    "revision": { "major": 0, "minor": 1 },
+    "package_version": 0,
+    "crystal_mhz": 32,
+    "features": ["BLE", "IEEE802.15.4"],
+    "mac": "48:31:b7:cc:fd:04",
+    "mac_eui64": "48:31:b7:ff:fe:cc:fd:04",
+    "embedded_flash": true,
+    "embedded_psram": false
+  },
+  "efuse_blocks": {
+    "BLOCK0": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK1": ["b7ccfd04", "fffe4831", "2b9bec19", "49040001", "00000000", "00000000"],
+    "BLOCK2": ["003fee97", "6168f048", "e0516b6c", "9b4c55bf", "1c410b0c", "51184511", "160521e0", "00111110"],
+    "BLOCK3": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK4": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK5": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK6": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK7": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK8": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK9": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"],
+    "BLOCK10": ["00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "00000000"]
+  },
+  "flash": {
+    "jedec_manufacturer": "C8",
+    "jedec_device": "4016",
+    "size_bytes": 4194304,
+    "efuse_vendor": "GD",
+    "efuse_capacity": "4M"
+  },
+  "identity": { "security_chip_id": 16 },
+  "registers": [
+    { "addr": "0x600B0844", "value": "0xB7CCFD04", "source": "espefuse dump (same eFuse read registers)" },
+    { "addr": "0x600B0848", "value": "0xFFFE4831", "source": "espefuse dump (same eFuse read registers)" }
+  ]
+}

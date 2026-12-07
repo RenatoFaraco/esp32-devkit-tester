@@ -682,6 +682,10 @@ pub static CHIPS: [ChipCaps; 7] = [
                 doc: "esptool targets/esp32h2.py (v4.12.dev1)",
                 section: "identity, mac_efuse_reg",
             },
+            Source {
+                doc: "esptool targets/esp32h2.py (master a6a4ea0e)",
+                section: "in-package flash capacity and vendor codes",
+            },
         ],
     },
 ];
@@ -846,7 +850,7 @@ mod tests {
     #[test]
     fn from_target_round_trips() {
         for target in [
-            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4",
+            "esp32", "esp32c3", "esp32c5", "esp32c6", "esp32s3", "esp32p4", "esp32h2",
         ] {
             let chip = Chip::from_target(target);
             assert_eq!(chip.map(|chip| chip.caps().target), Some(target));
