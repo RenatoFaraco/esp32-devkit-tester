@@ -20,6 +20,13 @@
 //! 4). [`Probe::hard_reset`] pulses RTS (bridges) or runs the native port's reset sequence, so
 //! the chip re-reads the strapping pins and boots the application again.
 //!
+//! # The v0.2 RAM load (ADR-012)
+//! [`Probe::flash_md5`] and [`Probe::load_ram`] go through `probe/ram.rs`, the only file allowed
+//! to name those espflash calls. The session keeps the `Flasher` for them. After the jump the
+//! session holds only the raw port (`Connection::into_serial`): [`Probe::console_read`] reads
+//! the image's console from it, and [`Probe::hard_reset`] wraps it again in a `Connection` to
+//! drive DTR/RTS.
+//!
 //! # Errors
 //! espflash errors never leave this module: [`map_err`] turns them (and `serialport`/`io`
 //! errors) into a [`ProbeError`]. espflash also indexes board-supplied lengths without checks in
@@ -29,18 +36,21 @@
 use std::cell::Cell;
 use std::error::Error as StdError;
 use std::io;
+use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use espflash::connection::{Connection, ResetAfterOperation, ResetBeforeOperation};
+use espflash::connection::{Connection, Port, ResetAfterOperation, ResetBeforeOperation};
 use espflash::flasher::Flasher;
 use espflash::target::Chip as EspChip;
 use espflash::target::efuse::{self, EfuseField};
+use serialport::SerialPort;
 
-use super::rdid;
 use super::{EmbeddedMem, FlashId, Probe, ProbeError, Revision};
+use super::{LoadProgress, LoadStats, RamImage, check_image};
+use super::{ram, rdid};
 use crate::chips::{Chip, ChipIdentity};
-use crate::transport::{self, Mac, PortDesc};
+use crate::transport::{self, Mac, PortClass, PortDesc, UsbIds};
 
 /// Baud rate of the whole session: the ROM's default; never raised (ADR-009 §2).
 const BAUD: u32 = 115_200;
@@ -73,10 +83,54 @@ pub struct EspflashProbe {
 
 #[derive(Debug)]
 struct Session {
-    conn: Connection,
+    link: Link,
     chip: EspChip,
-    /// Only to tell "port gone" from other errors (is it still enumerated?).
-    port_name: String,
+    /// The port: its name tells "port gone" from other errors (is it still enumerated?), its
+    /// class picks the load speed, and a fallback load reconnects through it.
+    port: PortDesc,
+}
+
+/// Who is at the other end of the port.
+#[derive(Debug)]
+enum Link {
+    /// The ROM, with the flash attached and sized (`Flasher::try_connect` succeeded).
+    Rom(Box<Flasher>),
+    /// The ROM, but no flash answered the size probe: chip facts only, no load or MD5.
+    RomNoFlash(Connection),
+    /// The RAM test image, after the jump: only its console.
+    Console(Port),
+}
+
+impl Session {
+    /// The ROM connection, or `Unsupported` once the image runs.
+    fn rom(&mut self) -> Result<&mut Connection, ProbeError> {
+        match &mut self.link {
+            Link::Rom(flasher) => Ok(flasher.connection()),
+            Link::RomNoFlash(conn) => Ok(conn),
+            Link::Console(_) => Err(rom_gone()),
+        }
+    }
+
+    /// The flasher (load, MD5, baud), or `Unsupported` when there is none.
+    fn flasher(&mut self) -> Result<&mut Flasher, ProbeError> {
+        match &mut self.link {
+            Link::Rom(flasher) => Ok(flasher),
+            Link::RomNoFlash(_) => Err(ProbeError::Unsupported(
+                "no flash answered the ROM's size probe: no RAM load or flash MD5".to_owned(),
+            )),
+            Link::Console(_) => Err(rom_gone()),
+        }
+    }
+
+    fn port_listed(&self) -> bool {
+        port_listed(&self.port.name)
+    }
+}
+
+fn rom_gone() -> ProbeError {
+    ProbeError::Unsupported(
+        "the board runs the RAM test image: the ROM answers again only after a reset".to_owned(),
+    )
 }
 
 impl EspflashProbe {
@@ -85,22 +139,68 @@ impl EspflashProbe {
         EspflashProbe::default()
     }
 
-    /// Runs `f` on the open session, shielded from panics, mapping espflash errors.
+    /// Runs `f` on the ROM connection, shielded from panics, mapping espflash errors.
     fn run<T>(
         &mut self,
         f: impl FnOnce(&mut Connection, EspChip) -> Result<T, espflash::Error>,
     ) -> Result<T, ProbeError> {
         let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
         let chip = session.chip;
-        let conn = &mut session.conn;
+        let conn = session.rom()?;
         match shield(|| f(conn, chip))? {
             Ok(value) => Ok(value),
-            Err(error) => Err(map_err(
-                &error,
-                Stage::Session,
-                port_listed(&session.port_name),
-            )),
+            Err(error) => Err(map_err(&error, Stage::Session, session.port_listed())),
         }
+    }
+
+    /// Runs `f` on the flasher, shielded from panics, mapping espflash errors.
+    fn run_flasher<T>(
+        &mut self,
+        f: impl FnOnce(&mut Flasher) -> Result<T, espflash::Error>,
+    ) -> Result<T, ProbeError> {
+        let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
+        let flasher = session.flasher()?;
+        match shield(|| f(flasher))? {
+            Ok(value) => Ok(value),
+            Err(error) => Err(map_err(&error, Stage::Session, session.port_listed())),
+        }
+    }
+
+    /// One load attempt at `baud` (`None`: keep the wire as it is), ending in the console
+    /// state on success. On error the session stays in the ROM state it reached.
+    fn load_once(
+        &mut self,
+        image: &RamImage,
+        baud: Option<u32>,
+        progress: &mut dyn FnMut(LoadProgress),
+    ) -> Result<(ram::Sent, Duration), ProbeError> {
+        let target = image.target.clone();
+        let start = Instant::now();
+        if let Some(baud) = baud {
+            self.run_flasher(|flasher| ram::raise_baud(flasher, baud))?;
+        }
+        self.run(|conn, _| ram::pre_jump(conn, &target))?;
+        let sent = self.run_flasher(|flasher| ram::load_elf(flasher, &image.elf, progress))?;
+        let elapsed = start.elapsed();
+        // The jump happened: whatever fails from here, the ROM is gone.
+        let Session { link, chip, port } = self.session.take().ok_or(ProbeError::NotConnected)?;
+        let Link::Rom(flasher) = link else {
+            self.session = Some(Session { link, chip, port });
+            return Err(rom_gone());
+        };
+        let mut conn = flasher.into_connection();
+        let baud_back = shield(|| ram::console_baud(&mut conn, BAUD));
+        let listed = port_listed(&port.name);
+        self.session = Some(Session {
+            link: Link::Console(conn.into_serial()),
+            chip,
+            port,
+        });
+        match baud_back? {
+            Ok(()) => {}
+            Err(error) => return Err(map_err(&error, Stage::Session, listed)),
+        }
+        Ok((sent, elapsed))
     }
 
     /// eFuse field map of the connected chip.
@@ -148,29 +248,14 @@ impl Probe for EspflashProbe {
         })?
         .map_err(|error| map_err(&error, Stage::Open, port_listed(&port.name)))?;
 
-        // espflash only uses the PID (reset strategy) and keeps the rest for its own messages.
-        let info = serialport::UsbPortInfo {
-            vid: usb.vid,
-            pid: usb.pid,
-            serial_number: usb.serial.clone(),
-            manufacturer: usb.manufacturer.clone(),
-            product: usb.product.clone(),
-            interface: usb.interface,
-        };
-        let conn = Connection::new(
-            serial,
-            info,
-            ResetAfterOperation::HardReset,
-            ResetBeforeOperation::DefaultReset,
-            BAUD,
-        );
+        let conn = connection(serial, usb);
 
         let attempt =
             shield(|| Flasher::try_connect(conn, USE_STUB, false, false, None, BAUD_AFTER_SYNC))?;
-        let (conn, chip) = match attempt {
+        let (link, chip) = match attempt {
             Ok(flasher) => {
                 let chip = flasher.chip();
-                (flasher.into_connection(), chip)
+                (Link::Rom(Box::new(flasher)), chip)
             }
             Err(failed) => {
                 let (error, mut conn) = *failed;
@@ -183,7 +268,7 @@ impl Probe for EspflashProbe {
                 // the session: the chip facts are still readable and flash/jedec-id reports the
                 // blank bus. espflash dropped the detected chip with the Flasher; ask again.
                 match shield(|| conn.detect_chip(USE_STUB)) {
-                    Ok(Ok(chip)) => (conn, chip),
+                    Ok(Ok(chip)) => (Link::RomNoFlash(conn), chip),
                     Ok(Err(error)) => {
                         let mapped = map_err(&error, Stage::Session, port_listed(&port.name));
                         abandon(&mut conn);
@@ -197,9 +282,9 @@ impl Probe for EspflashProbe {
             }
         };
         self.session = Some(Session {
-            conn,
+            link,
             chip,
-            port_name: port.name.clone(),
+            port: port.clone(),
         });
         Ok(())
     }
@@ -276,7 +361,9 @@ impl Probe for EspflashProbe {
 
     fn flash_id(&mut self) -> Result<FlashId, ProbeError> {
         let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
-        let id = rdid::read_jedec_rom(&mut session.conn, session.chip, &session.port_name)?;
+        let chip = session.chip;
+        let port_name = session.port.name.clone();
+        let id = rdid::read_jedec_rom(session.rom()?, chip, &port_name)?;
         let Some(power) = self.efuse_row()?.flash_power else {
             return Ok(id);
         };
@@ -292,20 +379,107 @@ impl Probe for EspflashProbe {
         }
     }
 
+    fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError> {
+        self.run_flasher(|flasher| ram::flash_md5(flasher, addr, len))
+    }
+
+    fn load_ram(
+        &mut self,
+        image: &RamImage,
+        baud: u32,
+        progress: &mut dyn FnMut(LoadProgress),
+    ) -> Result<LoadStats, ProbeError> {
+        let revision = self.revision()?;
+        let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
+        check_image(image, &session.chip.to_string(), revision)?;
+        let port = session.port.clone();
+        // Native USB: no baud on the wire. Bridge: raise it only when asked for more.
+        let native = transport::classify(&port) == PortClass::Native;
+        let fast = (!native && baud > BAUD).then_some(baud);
+
+        let first = self.load_once(image, fast, progress);
+        let (sent, elapsed, fallback) = match (first, fast) {
+            (Ok((sent, elapsed)), _) => (sent, elapsed, None),
+            // A wrong speed shows as a timeout or garbled replies; anything else (port gone,
+            // no flash, busy port) would fail the same way at 115 200.
+            (Err(error @ (ProbeError::Timeout | ProbeError::Protocol(_))), Some(fast)) => {
+                // The ROM may be at either speed now: back to the start, at 115 200.
+                let reason = format!("{fast} baud failed ({error}); loaded at {BAUD}");
+                self.connect(&port)?;
+                let (sent, elapsed) = self.load_once(image, None, progress)?;
+                (sent, elapsed, Some(reason))
+            }
+            (Err(error), _) => return Err(error),
+        };
+        Ok(LoadStats {
+            baud: (!native).then_some(if fallback.is_some() {
+                BAUD
+            } else {
+                fast.unwrap_or(BAUD)
+            }),
+            fallback,
+            sections: sent.sections,
+            blocks: sent.blocks,
+            elapsed,
+        })
+    }
+
+    fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
+        let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
+        let Link::Console(port) = &mut session.link else {
+            return Err(ProbeError::Unsupported(
+                "no test image is running: nothing to read from its console".to_owned(),
+            ));
+        };
+        let read = shield(|| {
+            port.set_timeout(timeout)?;
+            match port.read(buf) {
+                Ok(n) => Ok(n),
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => Ok(0),
+                Err(error) => Err(serialport::Error::from(error)),
+            }
+        })?;
+        read.map_err(|error| map_err(&error, Stage::Session, session.port_listed()))
+    }
+
     fn hard_reset(&mut self) -> Result<(), ProbeError> {
-        let mut session = self.session.take().ok_or(ProbeError::NotConnected)?;
-        let chip = session.chip;
+        let Session { link, chip, port } = self.session.take().ok_or(ProbeError::NotConnected)?;
+        let mut conn = match link {
+            Link::Rom(flasher) => flasher.into_connection(),
+            Link::RomNoFlash(conn) => conn,
+            // The image owns the port now; wrap it again only to drive DTR/RTS.
+            Link::Console(serial) => match port.usb.as_ref() {
+                Some(usb) => connection(serial, usb),
+                None => return Err(ProbeError::Unsupported("not a USB serial port".to_owned())),
+            },
+        };
         // The connection was built with ResetAfterOperation::HardReset: RTS pulse on a bridge,
-        // the USB-Serial/JTAG sequence on the native port. The port closes when `session` drops.
-        match shield(|| session.conn.reset_after(USE_STUB, chip))? {
+        // the USB-Serial/JTAG sequence on the native port. The port closes when `conn` drops.
+        match shield(|| conn.reset_after(USE_STUB, chip))? {
             Ok(()) => Ok(()),
-            Err(error) => Err(map_err(
-                &error,
-                Stage::Session,
-                port_listed(&session.port_name),
-            )),
+            Err(error) => Err(map_err(&error, Stage::Session, port_listed(&port.name))),
         }
     }
+}
+
+/// Wraps an open port for espflash. espflash only uses the PID (reset strategy) and keeps the
+/// rest for its own messages.
+fn connection(serial: Port, usb: &UsbIds) -> Connection {
+    let info = serialport::UsbPortInfo {
+        vid: usb.vid,
+        pid: usb.pid,
+        serial_number: usb.serial.clone(),
+        manufacturer: usb.manufacturer.clone(),
+        product: usb.product.clone(),
+        interface: usb.interface,
+    };
+    Connection::new(
+        serial,
+        info,
+        ResetAfterOperation::HardReset,
+        ResetBeforeOperation::DefaultReset,
+        BAUD,
+    )
 }
 
 /// Which ROM command answers [`Probe::identity`].

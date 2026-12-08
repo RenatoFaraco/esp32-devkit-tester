@@ -2,7 +2,8 @@
 //! - only `src/ui/` may mention `ratatui` or `crossterm`;
 //! - only `src/platform.rs` / `src/platform/` may use OS-specific `cfg` (ADR-007);
 //! - only `src/chips.rs` may name a specific chip variant (ADR-004: a new chip is a new row);
-//! - only `src/probe/espflash.rs` and `src/probe/rdid.rs` may use the `espflash` crate
+//! - only `src/probe/espflash.rs`, `src/probe/rdid.rs` and `src/probe/ram.rs` may use the
+//!   `espflash` crate
 //!   (ADR-011: its types and errors never cross the `Probe` seam).
 
 use std::fs;
@@ -12,7 +13,11 @@ const UI_ONLY_CRATES: [&str; 2] = ["ratatui", "crossterm"];
 const OS_CFG_TERMS: [&str; 4] = ["windows", "unix", "target_os", "target_family"];
 const CHIP_VARIANT_TERMS: [&str; 2] = ["Chip::Esp", "Chip::*"];
 /// Files allowed to name the `espflash` crate, relative to `src/`.
-const ESPFLASH_FILES: [[&str; 2]; 2] = [["probe", "espflash.rs"], ["probe", "rdid.rs"]];
+const ESPFLASH_FILES: [[&str; 2]; 3] = [
+    ["probe", "espflash.rs"],
+    ["probe", "rdid.rs"],
+    ["probe", "ram.rs"],
+];
 /// A `espflash::` preceded by one of these is our module `probe::espflash`, not the crate.
 const OWN_MODULE_PREFIXES: [&str; 3] = ["self::", "super::", "probe::"];
 
@@ -156,7 +161,7 @@ fn only_the_probe_backend_uses_espflash() {
 
     assert!(
         offenders.is_empty(),
-        "espflash used outside src/probe/espflash.rs and src/probe/rdid.rs: {}",
+        "espflash used outside src/probe/espflash.rs, rdid.rs and ram.rs: {}",
         offenders.join("; ")
     );
 }

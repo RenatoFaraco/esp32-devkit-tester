@@ -717,7 +717,7 @@ mod tests {
     use super::*;
     use crate::chips::ChipIdentity;
     use crate::probe::fake::{FakeProbe, Step};
-    use crate::probe::{EmbeddedMem, FlashId, Revision};
+    use crate::probe::{EmbeddedMem, FlashId, LoadProgress, LoadStats, RamImage, Revision};
     use crate::report::State;
     use crate::transport::UsbIds;
 
@@ -828,6 +828,23 @@ mod tests {
         fn flash_id(&mut self) -> Result<FlashId, ProbeError> {
             self.note(Step::FlashId);
             self.inner.flash_id()
+        }
+        fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError> {
+            self.note(Step::FlashMd5);
+            self.inner.flash_md5(addr, len)
+        }
+        fn load_ram(
+            &mut self,
+            image: &RamImage,
+            baud: u32,
+            progress: &mut dyn FnMut(LoadProgress),
+        ) -> Result<LoadStats, ProbeError> {
+            self.note(Step::LoadRam);
+            self.inner.load_ram(image, baud, progress)
+        }
+        fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
+            self.note(Step::ConsoleRead);
+            self.inner.console_read(buf, timeout)
         }
         fn hard_reset(&mut self) -> Result<(), ProbeError> {
             self.note(Step::HardReset);

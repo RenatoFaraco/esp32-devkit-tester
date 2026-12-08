@@ -1,13 +1,20 @@
-//! Read-only guard for v0.1 (ADR-003, ADR-009, issue #45).
+//! Guard of what the host may ask the ROM (ADR-003, ADR-009, ADR-012; issues #45, #78).
 //!
 //! The ROM bootloader would happily erase the flash, burn eFuses or run code from RAM if asked.
-//! v0.1 must never ask, so this test turns the promise into a failing build:
+//! The host asks only for what ADR-012 lists, so this test turns the promise into a failing
+//! build:
 //!
-//! - no file under `src/` may mention an espflash API that writes flash, burns eFuses, loads code
-//!   into RAM, changes the baud rate or disables the watchdog;
-//! - `write_reg` (volatile SPI1 register writes for RDID, allowed by ADR-009 §2) may appear only in
-//!   `src/probe/rdid.rs`;
-//! - the connection is built with `use_stub = false` and no baud change after the sync.
+//! - no file under `src/` may mention an espflash API that writes or erases flash, burns eFuses,
+//!   loads the stub or disables the watchdog;
+//! - the v0.2 RAM-load operations (`load_elf_to_ram`, `checksum_md5`, `change_baud`, `set_baud`;
+//!   ADR-012 §6) may appear only in `src/probe/ram.rs`;
+//! - `write_reg` (volatile register writes) may appear only in `src/probe/rdid.rs` (SPI1 RDID,
+//!   ADR-009 §2) and `src/probe/ram.rs` (the pre-jump table, ADR-012);
+//! - the connection is built with `use_stub = false` and no baud change after the sync: the
+//!   only baud change is the one during the load, in `ram.rs`.
+//!
+//! #81 replaces this file by the full H7 guard of the PRD v0.2 (`FLASH_*` only on the restore
+//! path, with the journal's sector).
 //!
 //! Names come from espflash 4.5.0 (`flasher/mod.rs`, `target/mod.rs`, `command.rs`). When espflash
 //! is upgraded, review this list against its new API in the same PR.
@@ -42,7 +49,31 @@ const ALLOWED_ESPFLASH_CALLS: &[(&str, &str)] = &[
         "Chip::revision / xtal_frequency / mac_address / read_efuse_le / spi_registers",
         "eFuse and register reads",
     ),
+    (
+        "Flasher::checksum_md5",
+        "only in ram.rs: SPI_FLASH_MD5, the chip hashes a flash region (a read, ADR-012)",
+    ),
+    (
+        "Flasher::change_baud / Connection::set_baud",
+        "only in ram.rs: CHANGE_BAUDRATE during the load over a bridge, then the local baud \
+         back to 115200 after the jump (volatile, ADR-012 §6)",
+    ),
+    (
+        "Flasher::load_elf_to_ram",
+        "only in ram.rs: MEM_BEGIN/DATA/END of the RAM test image and the jump (SRAM only)",
+    ),
+    (
+        "Connection::write_reg (ram.rs)",
+        "only the PRE_JUMP rows: ESP32-P4 FORCE_DOWNLOAD_BOOT cleared before the jump",
+    ),
+    (
+        "Connection::into_serial",
+        "the console of the image after the jump; no I/O",
+    ),
 ];
+
+/// espflash APIs of the v0.2 RAM load (ADR-012 §6): allowed only in `src/probe/ram.rs`.
+const RAM_LOAD_ONLY: &[&str] = &["load_elf_to_ram", "checksum_md5", "change_baud", "set_baud"];
 
 /// espflash APIs that change the board's non-volatile state, load code or leave the board in a
 /// different state. None of them may appear in `src/`.
@@ -63,17 +94,14 @@ const FORBIDDEN: &[&str] = &[
     "EraseRegion",
     // eFuse burns (irreversible).
     "write_efuse",
-    // Code in RAM (the stub or anything else).
-    "load_elf_to_ram",
+    // Code in RAM other than `load_elf_to_ram` (the stub, raw MEM_* commands).
     "load_stub",
     "MemBegin",
     "MemData",
     "MemEnd",
     "RunUserCode",
-    // State changes outside the ADR-009 list.
-    "change_baud",
+    // State changes outside the ADR-012 list (raw baud command, watchdogs).
     "ChangeBaudrate",
-    "set_baud",
     "disable_watchdog",
     "rtc_wdt_reset",
 ];
@@ -131,7 +159,7 @@ fn contains_identifier(line: &str, name: &str) -> bool {
 }
 
 #[test]
-fn no_flash_efuse_ram_or_baud_writes_in_src() {
+fn no_flash_efuse_stub_or_watchdog_writes_in_src() {
     let offenders: Vec<String> = code_lines()
         .into_iter()
         .filter_map(|(path, line_no, line)| {
@@ -142,23 +170,66 @@ fn no_flash_efuse_ram_or_baud_writes_in_src() {
         .collect();
     assert!(
         offenders.is_empty(),
-        "v0.1 is read-only (ADR-003/009) but src/ mentions: {}",
+        "the host never writes flash outside the restore, burns eFuses or loads the stub \
+         (ADR-003/009/012), but src/ mentions: {}",
         offenders.join("; ")
     );
 }
 
 #[test]
-fn write_reg_only_in_rdid() {
-    let rdid = Path::new("probe").join("rdid.rs");
+fn write_reg_only_in_rdid_and_ram() {
+    let allowed = [
+        Path::new("probe").join("rdid.rs"),
+        Path::new("probe").join("ram.rs"),
+    ];
     let offenders: Vec<String> = code_lines()
         .into_iter()
-        .filter(|(path, _, line)| *path != rdid && contains_identifier(line, "write_reg"))
+        .filter(|(path, _, line)| !allowed.contains(path) && contains_identifier(line, "write_reg"))
         .map(|(path, line_no, _)| format!("{}:{}", path.display(), line_no))
         .collect();
     assert!(
         offenders.is_empty(),
-        "write_reg outside src/probe/rdid.rs (ADR-009 §2 allows it only for the SPI1 RDID): {}",
+        "write_reg outside src/probe/rdid.rs (SPI1 RDID, ADR-009 §2) and src/probe/ram.rs \
+         (pre-jump table, ADR-012): {}",
         offenders.join("; ")
+    );
+}
+
+#[test]
+fn ram_load_operations_only_in_ram_rs() {
+    let ram = Path::new("probe").join("ram.rs");
+    let offenders: Vec<String> = code_lines()
+        .into_iter()
+        .filter(|(path, _, _)| *path != ram)
+        .filter_map(|(path, line_no, line)| {
+            let found: Vec<&str> = RAM_LOAD_ONLY
+                .iter()
+                .copied()
+                .filter(|name| contains_identifier(&line, name))
+                .collect();
+            (!found.is_empty())
+                .then(|| format!("{}:{} ({})", path.display(), line_no, found.join(", ")))
+        })
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "RAM-load operations outside src/probe/ram.rs (ADR-012): {}",
+        offenders.join("; ")
+    );
+}
+
+#[test]
+fn ram_rs_writes_registers_only_from_the_pre_jump_table() {
+    let text = fs::read_to_string(src_dir().join("probe").join("ram.rs")).unwrap();
+    let calls: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .filter(|line| contains_identifier(line, "write_reg"))
+        .collect();
+    assert_eq!(
+        calls,
+        ["        conn.write_reg(write.addr, write.value, Some(write.mask))?;"],
+        "ram.rs may call write_reg once, over the PRE_JUMP rows"
     );
 }
 
