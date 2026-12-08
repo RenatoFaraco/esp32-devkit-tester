@@ -247,6 +247,18 @@ CH340K e pela USB nativa, 2026-12-08, host com espflash 4.5.0 **sem stub**
 | Nativa no salto | não re-enumera: a porta continua listada e o mesmo handle lê o console |
 | Depois | hard reset → `devkit-tester --no-tui` 11 passed, `board back to its app` |
 
+Conferida também antes do PR na ESP32-C6 v0.2 da bancada (`e8:f6:0a:f7:ff:d4`, ponte CH343 e
+nativa, mesmo dia), imagem `build-esp32c6` (4 seções, 26 blocos ≈ 156 KiB):
+
+| Medida (C6 v0.2) | Valor |
+|------------------|-------|
+| Carga a 115 200 / 460 800 (CH343) / nativa | 12,5 s / 3,22 s (3/3) / 0,39 s (2/2) |
+| `SPI_FLASH_MD5` do ROM | 1,89 s/MiB (flash Boya `0x684018`, 16 MB) |
+| Do salto ao `app_main` | 85 ms; heap interno livre 373 520 bytes |
+| RTC WDT na nativa / re-enumeração | nenhum reset em 15 s; a porta não re-enumera |
+| Lixo no começo do console a 460 800 | não aparece pela CH343 (aparece pela CH340K da C3) |
+| Depois | `devkit-tester --no-tui` 11 passed, `board back to its app` |
+
 - **A flash dessa placa muda a cada boot:** o firmware do esp32-logcat grava na NVS ao subir, então
   o MD5 de `[0, 64 KiB)` muda entre execuções separadas por um hard reset. Para conferir o MD5 do
   ROM, ler e calcular sem deixar o app rodar no meio (como acima). Ela não serve para a prova de

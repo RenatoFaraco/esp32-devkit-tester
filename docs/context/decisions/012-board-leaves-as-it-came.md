@@ -303,8 +303,9 @@ Na placa de desenvolvimento (H2 v0.1, pela ponte) e no código do IDF v5.5.2; n�
 
 ### O que o spike do host (#78, 2026-12-08) respondeu
 Na placa de desenvolvimento (C3 v0.4 do esp32-logcat, pela ponte CH340K e pela nativa) com o
-exemplo `host/examples/load_ram.rs`; números em `hardware.md`, "Carga pelo host". Os outros chips
-ficam na #90.
+exemplo `host/examples/load_ram.rs`, e repetido na C6 v0.2 (CH343 e nativa: 3,22 s a 460 800,
+0,39 s pela nativa, MD5 1,89 s/MiB, sem WDT nem re-enumeração); números em `hardware.md`, "Carga
+pelo host". Os outros chips ficam na #90.
 - **`load_elf_to_ram` do espflash 4.5.0, sem stub, sobe o ELF do IDF** como o `esptool load_ram`
   sobe o `.bin`: ponto de entrada e `.init_array` certos, `app_main` 52–56 ms depois do salto. O
   espflash manda uma seção do ELF por `MEM_BEGIN` (5 na C3).
