@@ -227,6 +227,37 @@ CI de firmware (passo **Size**).
 - **Armadilha do script de bancada:** o 4º argumento posicional de `esptool.cmds.detect_chip` é
   `trace_enabled`; ligado, ele imprime todo o tráfego da carga e a deixa muitas vezes mais lenta.
 
+### Carga pelo host (spike #78, M2)
+Placa de desenvolvimento: a ESP32-C3 v0.4 do esp32-logcat (`80:53:e0:0a:5d:ac`), pela ponte
+CH340K e pela USB nativa, 2026-12-08, host com espflash 4.5.0 **sem stub**
+(`cargo run --example load_ram -- <porta>`), imagem `build-esp32c3` (5 seções, 28 blocos
+`MEM_DATA` de 6 KiB ≈ 168 KiB). Os números por chip ficam para a #90.
+
+| Medida (C3 v0.4) | Valor |
+|------------------|-------|
+| Sync pelo ROM | 0,37 s (ponte), 0,33 s (nativa) |
+| Carga a 115 200 (ponte) | 13,3 s (3/3) |
+| Carga a 460 800 (ponte, `CHANGE_BAUDRATE`) | 3,5 s (3/3); a CH340K aguenta |
+| Carga pela nativa | 0,76 s |
+| Fallback (3 000 000 pedido) | `CHANGE_BAUDRATE` deu timeout → reconexão ao ROM e carga a 115 200: +3,4 s |
+| `SPI_FLASH_MD5` do ROM | 3,46 s/MiB (64 KiB, 1 MiB e 4 MiB; igual pela ponte e pela nativa) |
+| MD5 conferido | 64 KiB em `0x0`: MD5 do ROM = MD5 do `esptool read_flash` (lido com `--after no_reset`, sem o app rodar entre os dois) |
+| Do salto ao `app_main` | 52–56 ms; console no mesmo handle, primeiro byte logo após o `MEM_END` |
+| RTC WDT na nativa | não disparou: nem durante a carga (0,76 s) nem em 15 s de console (sem banner `rst:`) |
+| Nativa no salto | não re-enumera: a porta continua listada e o mesmo handle lê o console |
+| Depois | hard reset → `devkit-tester --no-tui` 11 passed, `board back to its app` |
+
+- **A flash dessa placa muda a cada boot:** o firmware do esp32-logcat grava na NVS ao subir, então
+  o MD5 de `[0, 64 KiB)` muda entre execuções separadas por um hard reset. Para conferir o MD5 do
+  ROM, ler e calcular sem deixar o app rodar no meio (como acima). Ela não serve para a prova de
+  hash do critério 3 da v0.2 (use a C3 do bring-up).
+- **Custo do `SPI_FLASH_MD5` na C3:** com `R = 1 MiB` (spec `result-protocol.md` §8) são 3,5 s por
+  execução, dentro da meta de 30 s; a velocidade por chip sai da #90.
+- O console da imagem começa com alguns bytes de lixo na ponte depois da carga a 460 800
+  (provavelmente o que a imagem emite antes de reprogramar a UART, ainda no divisor de 460 800 que
+  o ROM deixou, lido pelo host já a 115 200); a 115 200 e pela nativa não aparece. O parser do
+  protocolo (#79) tem de descartar o que não for linha `@DKT1`.
+
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`
 FAIL "sync failed: port disconnected", os outros 10 `not run`, e o rodapé `✕ board not back to its

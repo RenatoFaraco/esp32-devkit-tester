@@ -1,5 +1,6 @@
 # ADR-012: "A placa sai como entrou" na v0.2 — firmware de teste só na RAM, um setor em branco como único ponto de escrita
-- Status: proposta
+- Status: aceita (2026-12-08, depois dos spikes #77 e #78 na placa de desenvolvimento; números
+  por chip na #90)
 - Data: 2026-11-29 · revista em 2026-11-30 (restauração pendente só do que é provadamente nosso,
   diário ilegível, limites do setor no firmware; caso de segurança em
   [`flash-safety.md`](../flash-safety.md))
@@ -206,7 +207,8 @@ cada uma num lugar só, guardadas pelo teste que substitui `host/tests/read_only
 | `MEM_BEGIN/DATA/END` (`load_elf_to_ram`) | sim (SRAM) | só a imagem do nosso manifesto, alvo = chip detectado |
 | `SPI_FLASH_MD5` (`checksum_md5`) | — (leitura) | região de comparação e setores candidatos |
 | `CHANGE_BAUDRATE` (`change_baud`) | sim | só pela ponte, só durante a carga |
-| `WRITE_REG` no RTC WDT pela nativa | sim | só se a medição mostrar que o WDT dispara na carga (a verificar) |
+| `WRITE_REG` no RTC WDT pela nativa | sim | só se a medição mostrar que o WDT dispara na carga: não disparou na C3 (#78); P4 na #90 |
+| `WRITE_REG` de `FORCE_DOWNLOAD_BOOT` (P4) | sim | só a P4, antes do `MEM_END`: limpa o bit 2 de `0x5011_0008` (tabela `PRE_JUMP`, `probe/ram.rs`) |
 | `FLASH_BEGIN/DATA/END` (`write_bin_to_flash`, sem stub) | **não** | só restauração: um setor do diário, 4096 × `0xFF` |
 
 Continua **proibido**: o stub (`use_stub = false`, inclusive na restauração), `ERASE_*`,
@@ -260,7 +262,7 @@ família de silício**, quando o chip tiver mais de uma:
   `MEM_END` sem reset é bom para o WSL2 (a nativa não cai); o reset da pós-verificação, não.
 - Firmware não precisa de partição `scratch` nem de tabela de partições.
 
-## A verificar (spikes do início do M2, antes de aceitar)
+## A verificar (spikes do início do M2) — fechado na placa de desenvolvimento (#77, #78); por chip na #90
 - Imagem RAM completa nas C3, C5, C6, S3 e P4 e pura no ESP32: tamanho (`idf.py size`), heap interno
   livre, e se Unity + suítes cabem. PSRAM inicializa num app RAM na S3 e na P4 (32 MB HEX).
 - `load_elf_to_ram` do espflash carrega o ELF do IDF igual ao `esptool load_ram` do `.bin` (ponto de
@@ -298,3 +300,31 @@ Na placa de desenvolvimento (H2 v0.1, pela ponte) e no código do IDF v5.5.2; n�
   por modo, escolhida pelo eFuse da PSRAM, é o candidato.
 - **Carga a 115 200 é lenta:** 174 KB em 13,5–15,4 s na H2 pela CH343. A troca de baud (#78) é o
   que leva a meta de tempo do PRD (≤ 30 s) ao alcance.
+
+### O que o spike do host (#78, 2026-12-08) respondeu
+Na placa de desenvolvimento (C3 v0.4 do esp32-logcat, pela ponte CH340K e pela nativa) com o
+exemplo `host/examples/load_ram.rs`; números em `hardware.md`, "Carga pelo host". Os outros chips
+ficam na #90.
+- **`load_elf_to_ram` do espflash 4.5.0, sem stub, sobe o ELF do IDF** como o `esptool load_ram`
+  sobe o `.bin`: ponto de entrada e `.init_array` certos, `app_main` 52–56 ms depois do salto. O
+  espflash manda uma seção do ELF por `MEM_BEGIN` (5 na C3).
+- **Tempos da carga (~168 KiB):** 13,3 s a 115 200; 3,5 s a 460 800 (a CH340K aguenta); 0,76 s
+  pela nativa. A volta automática funciona: 3 000 000 pedido → timeout → reconexão ao ROM →
+  115 200 (+3,4 s). Depois do salto o host só muda o divisor local para 115 200; os primeiros bytes
+  do console a 460 800 são lixo (a imagem fala antes de reprogramar a UART).
+- **`SPI_FLASH_MD5`:** resposta de 16 bytes decodificada certo pelo `checksum_md5` (conferida com
+  `esptool read_flash`); 3,46 s/MiB na C3. `R = 1 MiB` cabe na meta de tempo; a velocidade por chip
+  sai da #90.
+- **RTC WDT na nativa:** não disparou na C3, nem na carga nem em 15 s de imagem rodando; o
+  `WRITE_REG` do WDT não entrou. A P4 (onde o esptool desliga RTC WDT e SWD pela nativa) fica na
+  #90.
+- **Nativa no salto:** não re-enumera no Windows; o mesmo handle lê o console.
+- **`FORCE_DOWNLOAD_BOOT` da P4 (emenda de 2026-12-04): o host limpa, antes do salto.** O
+  `hard_reset` do esptool `master` limpa o bit 2 de `LP_SYSTEM_REG_SYS_CTRL_REG` (`0x5011_0008`)
+  porque o reset pelo USB-Serial/JTAG é só um reset de núcleo e não o limpa. Depois do `MEM_END` o
+  ROM não existe para receber `WRITE_REG`, então a escrita vai antes da carga: é volátil e nada a
+  liga de novo até o reset final. Conferir na P4 na #90.
+- **Escolha da imagem:** `host/src/image.rs` lê `IDF_TARGET` e `ESP_REV_MIN/MAX_FULL` do
+  `config/sdkconfig.json` de cada `build-<alvo>[-*]`, escolhe a única que cobre a revisão e
+  devolve "no test image for <chip> v<rev>" quando nenhuma cobre; o `load_ram` do probe confere de
+  novo alvo e faixa (defesa em profundidade).
