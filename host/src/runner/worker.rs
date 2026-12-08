@@ -33,7 +33,8 @@ use super::group::{Board, Grouping, Identified, identify, run_board};
 use super::{Clock, Progress, Sleeper, SystemClock};
 use crate::chips::{Chip, ChipIdentity};
 use crate::probe::{
-    EmbeddedMem, EspflashProbe, FlashId, Probe, ProbeError, Revision, quiet_shielded_panics,
+    EmbeddedMem, EspflashProbe, FlashId, LoadProgress, LoadStats, Probe, ProbeError, RamImage,
+    Revision, quiet_shielded_panics,
 };
 use crate::report::{HardReset, Report, TestId, TestResult};
 use crate::transport::{self, Mac, PortDesc};
@@ -358,6 +359,23 @@ impl Probe for Cancellable {
         self.go_on()?;
         self.inner.flash_id()
     }
+    fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError> {
+        self.go_on()?;
+        self.inner.flash_md5(addr, len)
+    }
+    fn load_ram(
+        &mut self,
+        image: &RamImage,
+        baud: u32,
+        progress: &mut dyn FnMut(LoadProgress),
+    ) -> Result<LoadStats, ProbeError> {
+        self.go_on()?;
+        self.inner.load_ram(image, baud, progress)
+    }
+    fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
+        self.go_on()?;
+        self.inner.console_read(buf, timeout)
+    }
     fn hard_reset(&mut self) -> Result<(), ProbeError> {
         self.inner.hard_reset()
     }
@@ -560,6 +578,23 @@ pub(crate) mod testing {
         fn flash_id(&mut self) -> Result<FlashId, ProbeError> {
             self.note(Step::FlashId);
             self.inner.flash_id()
+        }
+        fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError> {
+            self.note(Step::FlashMd5);
+            self.inner.flash_md5(addr, len)
+        }
+        fn load_ram(
+            &mut self,
+            image: &RamImage,
+            baud: u32,
+            progress: &mut dyn FnMut(LoadProgress),
+        ) -> Result<LoadStats, ProbeError> {
+            self.note(Step::LoadRam);
+            self.inner.load_ram(image, baud, progress)
+        }
+        fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
+            self.note(Step::ConsoleRead);
+            self.inner.console_read(buf, timeout)
         }
         fn hard_reset(&mut self) -> Result<(), ProbeError> {
             self.note(Step::HardReset);

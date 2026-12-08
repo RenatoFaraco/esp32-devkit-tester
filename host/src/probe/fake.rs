@@ -17,12 +17,17 @@
 //!   true but capacity or vendor is missing, that part is `None` (only what the fixture asserts).
 
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::{EmbeddedMem, FlashId, Probe, ProbeError, Revision};
+use super::{
+    EmbeddedMem, FlashId, LoadProgress, LoadStats, Probe, ProbeError, RamImage, Revision,
+    check_image,
+};
 use crate::chips::{Chip, ChipIdentity};
 use crate::transport::{Mac, PortDesc};
 
@@ -54,6 +59,12 @@ pub enum Step {
     EmbeddedPsram,
     /// [`Probe::flash_id`].
     FlashId,
+    /// [`Probe::flash_md5`].
+    FlashMd5,
+    /// [`Probe::load_ram`].
+    LoadRam,
+    /// [`Probe::console_read`].
+    ConsoleRead,
     /// [`Probe::hard_reset`].
     HardReset,
 }
@@ -74,6 +85,10 @@ pub struct FakeProbe {
     failures: HashMap<Step, ProbeError>,
     connected: bool,
     calls: Vec<Step>,
+    flash_md5: HashMap<(u32, u32), [u8; 16]>,
+    console: VecDeque<u8>,
+    /// Label of the image loaded by [`Probe::load_ram`] (it then "runs" until the reset).
+    loaded: Option<String>,
 }
 
 impl FakeProbe {
@@ -155,6 +170,9 @@ impl FakeProbe {
             failures: HashMap::new(),
             connected: false,
             calls: Vec::new(),
+            flash_md5: HashMap::new(),
+            console: VecDeque::new(),
+            loaded: None,
         })
     }
 
@@ -189,6 +207,31 @@ impl FakeProbe {
     pub fn with_flash_id(mut self, id: FlashId) -> FakeProbe {
         self.flash_id = id;
         self
+    }
+
+    /// Reports `revision` from [`Probe::revision`] instead of the recorded one (e.g. another
+    /// silicon family of the same chip).
+    pub fn with_revision(mut self, revision: Revision) -> FakeProbe {
+        self.revision = revision;
+        self
+    }
+
+    /// The ROM answers `md5` to `SPI_FLASH_MD5` of exactly `(addr, len)`; other regions are
+    /// `Unsupported`.
+    pub fn with_flash_md5(mut self, addr: u32, len: u32, md5: [u8; 16]) -> FakeProbe {
+        self.flash_md5.insert((addr, len), md5);
+        self
+    }
+
+    /// Bytes the loaded image writes to its console, read by [`Probe::console_read`].
+    pub fn with_console(mut self, bytes: &[u8]) -> FakeProbe {
+        self.console.extend(bytes);
+        self
+    }
+
+    /// Label of the image the code under test loaded, if any.
+    pub fn loaded(&self) -> Option<&str> {
+        self.loaded.as_deref()
     }
 
     /// Every step called so far, in order (failed calls included).
@@ -268,9 +311,56 @@ impl Probe for FakeProbe {
         Ok(self.flash_id)
     }
 
+    fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError> {
+        self.enter(Step::FlashMd5)?;
+        self.flash_md5.get(&(addr, len)).copied().ok_or_else(|| {
+            ProbeError::Unsupported(format!("MD5 of {addr:#010X}+{len} not in the fake"))
+        })
+    }
+
+    fn load_ram(
+        &mut self,
+        image: &RamImage,
+        baud: u32,
+        progress: &mut dyn FnMut(LoadProgress),
+    ) -> Result<LoadStats, ProbeError> {
+        self.enter(Step::LoadRam)?;
+        check_image(image, self.chip.caps().target, self.revision)?;
+        progress(LoadProgress {
+            section: 1,
+            block: 1,
+            blocks: 1,
+            blocks_sent: 1,
+            block_size: image.elf.len(),
+        });
+        self.loaded = Some(image.label.clone());
+        Ok(LoadStats {
+            baud: Some(baud),
+            fallback: None,
+            sections: 1,
+            blocks: 1,
+            elapsed: Duration::ZERO,
+        })
+    }
+
+    fn console_read(&mut self, buf: &mut [u8], _timeout: Duration) -> Result<usize, ProbeError> {
+        self.enter(Step::ConsoleRead)?;
+        if self.loaded.is_none() {
+            return Err(ProbeError::Unsupported(
+                "no test image is running".to_owned(),
+            ));
+        }
+        let n = buf.len().min(self.console.len());
+        for (slot, byte) in buf.iter_mut().zip(self.console.drain(..n)) {
+            *slot = byte;
+        }
+        Ok(n)
+    }
+
     fn hard_reset(&mut self) -> Result<(), ProbeError> {
         self.enter(Step::HardReset)?;
         self.connected = false;
+        self.loaded = None;
         Ok(())
     }
 }

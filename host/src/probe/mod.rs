@@ -19,11 +19,13 @@
 mod espflash;
 #[cfg(test)]
 pub mod fake;
+mod ram;
 mod rdid;
 
 pub use self::espflash::EspflashProbe;
 
 use std::fmt;
+use std::time::Duration;
 
 use crate::chips::{Chip, ChipIdentity};
 use crate::transport::{Mac, PortDesc};
@@ -86,9 +88,141 @@ pub trait Probe {
     /// JEDEC ID of the SPI flash (RDID, `0x9F`).
     fn flash_id(&mut self) -> Result<FlashId, ProbeError>;
 
+    /// MD5 of `len` bytes of flash from `addr`, computed by the chip itself (ROM
+    /// `SPI_FLASH_MD5`): a read, and no flash data crosses the cable (ADR-012).
+    fn flash_md5(&mut self, addr: u32, len: u32) -> Result<[u8; 16], ProbeError>;
+
+    /// Loads `image` into SRAM through the ROM (`MEM_BEGIN/DATA/END`) and jumps to it (ADR-012
+    /// §6). Nothing is written to flash.
+    ///
+    /// Refuses an image built for another target or for a silicon range that does not hold the
+    /// connected chip's revision ([`check_image`]). On a USB-UART bridge the ROM is asked to
+    /// switch to `baud` for the load only (`CHANGE_BAUDRATE`, volatile); if that or the load at
+    /// that speed fails, the board is reset into the ROM again and the load is retried once at
+    /// 115 200. On the native USB port `baud` is ignored: it does not exist on the wire.
+    ///
+    /// After the jump the ROM is gone: the session reads the application's console
+    /// ([`console_read`](Probe::console_read)) and the chip facts are no longer readable until
+    /// [`hard_reset`](Probe::hard_reset).
+    fn load_ram(
+        &mut self,
+        image: &RamImage,
+        baud: u32,
+        progress: &mut dyn FnMut(LoadProgress),
+    ) -> Result<LoadStats, ProbeError>;
+
+    /// Raw bytes from the console of the image started by [`load_ram`](Probe::load_ram): at
+    /// most `buf.len()`, waiting at most `timeout`; `Ok(0)` when nothing came. Board bytes: the
+    /// caller decodes and sanitizes them.
+    fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError>;
+
     /// Hard reset back to the application (ADR-009 §4); always attempted at the end of a
-    /// session. Ends the session: reads after it return [`ProbeError::NotConnected`].
+    /// session, also after [`load_ram`](Probe::load_ram). Ends the session: reads after it
+    /// return [`ProbeError::NotConnected`].
     fn hard_reset(&mut self) -> Result<(), ProbeError>;
+}
+
+/// Silicon revisions one image runs on, as ESP-IDF records them (`CONFIG_ESP_REV_MIN_FULL` /
+/// `CONFIG_ESP_REV_MAX_FULL`: `major * 100 + minor`, both ends included).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RevisionRange {
+    /// Lowest revision, `major * 100 + minor`.
+    pub min_full: u32,
+    /// Highest revision, `major * 100 + minor`.
+    pub max_full: u32,
+}
+
+impl RevisionRange {
+    /// Whether `revision` is inside the range.
+    pub fn contains(&self, revision: Revision) -> bool {
+        (self.min_full..=self.max_full).contains(&revision.full())
+    }
+}
+
+impl fmt::Display for RevisionRange {
+    /// `v0.0..v1.99`
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "v{}.{}..v{}.{}",
+            self.min_full / 100,
+            self.min_full % 100,
+            self.max_full / 100,
+            self.max_full % 100
+        )
+    }
+}
+
+/// A RAM test image ready to load: the ELF bytes and what it was built for.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RamImage {
+    /// ESP-IDF target it was built for (`"esp32c3"`), same key as `ChipCaps::target`.
+    pub target: String,
+    /// Silicon revisions it runs on.
+    pub revisions: RevisionRange,
+    /// Where it came from, for messages (the build folder name, e.g. `"build-esp32p4-rev1"`).
+    pub label: String,
+    /// The ELF file.
+    pub elf: Vec<u8>,
+}
+
+impl fmt::Debug for RamImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RamImage")
+            .field("target", &self.target)
+            .field("revisions", &self.revisions)
+            .field("label", &self.label)
+            .field("elf_bytes", &self.elf.len())
+            .finish()
+    }
+}
+
+/// Refuses an image that is not for this chip family and silicon revision (ADR-012, amendment
+/// of 2026-12-04: never load the image of another silicon family). The text is host-written.
+pub fn check_image(image: &RamImage, target: &str, revision: Revision) -> Result<(), ProbeError> {
+    if image.target != target {
+        return Err(ProbeError::Unsupported(format!(
+            "test image {} is for {}, the board is {target}",
+            image.label, image.target
+        )));
+    }
+    if !image.revisions.contains(revision) {
+        return Err(ProbeError::Unsupported(format!(
+            "test image {} runs on {}, the chip is {revision}",
+            image.label, image.revisions
+        )));
+    }
+    Ok(())
+}
+
+/// Where a [`Probe::load_ram`] is: one call per `MEM_DATA` block sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadProgress {
+    /// Image section being sent, from 1 (each one is a `MEM_BEGIN`).
+    pub section: usize,
+    /// Blocks of this section sent so far.
+    pub block: usize,
+    /// Blocks in this section.
+    pub blocks: usize,
+    /// Blocks sent since the load started, all sections.
+    pub blocks_sent: usize,
+    /// Bytes per block (the last block of a section may be shorter).
+    pub block_size: usize,
+}
+
+/// How a [`Probe::load_ram`] went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadStats {
+    /// Baud rate of the load on the wire; `None` on the native USB port.
+    pub baud: Option<u32>,
+    /// Why the load fell back to 115 200 (host-written text), when it did.
+    pub fallback: Option<String>,
+    /// Image sections sent.
+    pub sections: usize,
+    /// `MEM_DATA` blocks sent in the successful attempt.
+    pub blocks: usize,
+    /// Time of the successful attempt, from the baud change (if any) to the jump.
+    pub elapsed: Duration,
 }
 
 /// Why a [`Probe`] call failed. Our own type: library errors never cross the seam.
@@ -135,6 +269,13 @@ pub struct Revision {
     pub major: u32,
     /// Minor revision.
     pub minor: u32,
+}
+
+impl Revision {
+    /// `major * 100 + minor`, as ESP-IDF and esptool compare revisions.
+    pub fn full(&self) -> u32 {
+        self.major * 100 + self.minor
+    }
 }
 
 impl fmt::Display for Revision {
@@ -233,6 +374,49 @@ mod tests {
     #[test]
     fn revision_prints_as_spec() {
         assert_eq!(Revision { major: 0, minor: 2 }.to_string(), "v0.2");
+    }
+
+    fn image(target: &str, min_full: u32, max_full: u32) -> RamImage {
+        RamImage {
+            target: target.to_owned(),
+            revisions: RevisionRange { min_full, max_full },
+            label: format!("build-{target}"),
+            elf: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn revision_range_includes_both_ends() {
+        let range = RevisionRange {
+            min_full: 300,
+            max_full: 399,
+        };
+        assert!(range.contains(Revision { major: 3, minor: 0 }));
+        assert!(range.contains(Revision {
+            major: 3,
+            minor: 99
+        }));
+        assert!(!range.contains(Revision { major: 1, minor: 3 }));
+        assert!(!range.contains(Revision { major: 4, minor: 0 }));
+        assert_eq!(range.to_string(), "v3.0..v3.99");
+    }
+
+    #[test]
+    fn check_image_refuses_other_target_or_revision() {
+        let v32 = Revision { major: 3, minor: 2 };
+        assert_eq!(
+            check_image(&image("esp32p4", 300, 399), "esp32p4", v32),
+            Ok(())
+        );
+        let other = check_image(&image("esp32c3", 0, 199), "esp32p4", v32);
+        assert!(
+            matches!(other, Err(ProbeError::Unsupported(text)) if text.contains("is for esp32c3"))
+        );
+        let old = Revision { major: 1, minor: 0 };
+        let range = check_image(&image("esp32p4", 300, 399), "esp32p4", old);
+        assert!(
+            matches!(range, Err(ProbeError::Unsupported(text)) if text.contains("v3.0..v3.99"))
+        );
     }
 
     #[test]
