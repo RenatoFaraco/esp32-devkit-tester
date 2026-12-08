@@ -1,0 +1,5 @@
+{
+  "IDF_TARGET": "esp32p4",
+  "ESP_REV_MIN_FULL": 0,
+  "ESP_REV_MAX_FULL": 399
+}
