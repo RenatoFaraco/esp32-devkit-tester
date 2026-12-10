@@ -15,10 +15,16 @@
 //! There is one method per fact so the runner can time each one and blame a failure on the
 //! right test. In tests, `FakeProbe` (in `probe::fake`, test builds only) replays the facts
 //! recorded in `host/tests/fixtures/<chip>.json` and fails on demand.
+//!
+//! # The test image's console (v0.2)
+//! [`protocol`] parses what the RAM test image prints after the jump: bytes → lines → `@DKT1`
+//! records (spec `result-protocol.md`). Pure, no I/O; the session reads the bytes through
+//! [`Probe::console_read`] and feeds them to it.
 
 mod espflash;
 #[cfg(test)]
 pub mod fake;
+pub mod protocol;
 mod ram;
 mod rdid;
 
