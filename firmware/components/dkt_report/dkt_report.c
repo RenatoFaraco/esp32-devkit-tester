@@ -129,9 +129,13 @@ static bool poll_console(dkt_run_t *run) {
 /* --- records -------------------------------------------------------------------------------- */
 
 static void send_hello(void) {
-    uint8_t mac[6] = {0};
+    /* The factory MAC in eFuse BLOCK1, the 6 bytes the ROM reports to the host (the session
+     * compares them). Not esp_efuse_mac_get_default(): on chips with an IEEE 802.15.4 radio
+     * (SOC_IEEE802154_SUPPORTED) it writes the 8-byte EUI-64, with ff:fe in the middle. The buffer
+     * keeps 8 bytes anyway, so no MAC call can write past it. */
+    uint8_t mac[8] = {0};
     char mac_text[18];
-    (void)esp_efuse_mac_get_default(mac);
+    (void)esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);
     snprintf(mac_text, sizeof(mac_text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2],
              mac[3], mac[4], mac[5]);
 
