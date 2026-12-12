@@ -36,7 +36,7 @@
 use std::cell::Cell;
 use std::error::Error as StdError;
 use std::io;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
@@ -440,6 +440,26 @@ impl Probe for EspflashProbe {
             }
         })?;
         read.map_err(|error| map_err(&error, Stage::Session, session.port_listed()))
+    }
+
+    fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
+        let session = self.session.as_mut().ok_or(ProbeError::NotConnected)?;
+        let Link::Console(port) = &mut session.link else {
+            return Err(ProbeError::Unsupported(
+                "no test image is running: nothing to write to its console".to_owned(),
+            ));
+        };
+        let written = shield(|| {
+            port.write_all(bytes)?;
+            port.flush()
+        })?;
+        written.map_err(|error| {
+            map_err(
+                &serialport::Error::from(error),
+                Stage::Session,
+                session.port_listed(),
+            )
+        })
     }
 
     fn hard_reset(&mut self) -> Result<(), ProbeError> {

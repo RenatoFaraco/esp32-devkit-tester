@@ -65,6 +65,8 @@ pub enum Step {
     LoadRam,
     /// [`Probe::console_read`].
     ConsoleRead,
+    /// [`Probe::console_write`].
+    ConsoleWrite,
     /// [`Probe::hard_reset`].
     HardReset,
 }
@@ -87,6 +89,8 @@ pub struct FakeProbe {
     calls: Vec<Step>,
     flash_md5: HashMap<(u32, u32), [u8; 16]>,
     console: VecDeque<u8>,
+    /// Bytes the code under test wrote to the console.
+    written: Vec<u8>,
     /// Label of the image loaded by [`Probe::load_ram`] (it then "runs" until the reset).
     loaded: Option<String>,
 }
@@ -172,6 +176,7 @@ impl FakeProbe {
             calls: Vec::new(),
             flash_md5: HashMap::new(),
             console: VecDeque::new(),
+            written: Vec::new(),
             loaded: None,
         })
     }
@@ -227,6 +232,11 @@ impl FakeProbe {
     pub fn with_console(mut self, bytes: &[u8]) -> FakeProbe {
         self.console.extend(bytes);
         self
+    }
+
+    /// Bytes written to the console so far, in order.
+    pub fn written(&self) -> &[u8] {
+        &self.written
     }
 
     /// Label of the image the code under test loaded, if any.
@@ -355,6 +365,17 @@ impl Probe for FakeProbe {
             *slot = byte;
         }
         Ok(n)
+    }
+
+    fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
+        self.enter(Step::ConsoleWrite)?;
+        if self.loaded.is_none() {
+            return Err(ProbeError::Unsupported(
+                "no test image is running".to_owned(),
+            ));
+        }
+        self.written.extend_from_slice(bytes);
+        Ok(())
     }
 
     fn hard_reset(&mut self) -> Result<(), ProbeError> {

@@ -45,6 +45,50 @@ fn crc_check_vector() {
     assert_eq!(crc16(b""), 0xFFFF);
 }
 
+/// The same records the firmware's Unity test app builds (firmware/test_apps/dkt_report): both
+/// halves are checked against these bytes, not against each other's code.
+/// The record, its verb and its key/value pairs.
+type SharedCase = (
+    &'static [u8],
+    &'static str,
+    &'static [(&'static str, &'static [u8])],
+);
+
+#[test]
+fn records_shared_with_the_firmware_tests() {
+    let cases: [SharedCase; 4] = [
+        (
+            b"@DKT1 done pass=1 fail=0 skip=0 *F97C",
+            "done",
+            &[("pass", b"1"), ("fail", b"0"), ("skip", b"0")],
+        ),
+        (
+            b"@DKT1 begin suite=mem tests=sram,psram *6AB0",
+            "begin",
+            &[("suite", b"mem"), ("tests", b"sram,psram")],
+        ),
+        (
+            b"@DKT1 abort msg=a%25b%20c%1B%7F%FF *D9AF",
+            "abort",
+            &[("msg", b"a%b c\x1b\x7f\xff")],
+        ),
+        (
+            b"@DKT1 run flash-sector=0x00FFF000 *E61D",
+            "run",
+            &[("flash-sector", b"0x00FFF000")],
+        ),
+    ];
+    for (want, verb, pairs) in cases {
+        assert_eq!(
+            encode(verb, pairs),
+            want,
+            "{}",
+            String::from_utf8_lossy(want)
+        );
+    }
+    assert_eq!(run_line(None), b"@DKT1 run flash-sector=none *CF33\n");
+}
+
 // --- Framing (spec §2) --------------------------------------------------------------------------
 
 #[test]
