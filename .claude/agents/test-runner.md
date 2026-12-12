@@ -24,6 +24,8 @@ arquivos, **não** roda git e **não** tenta corrigir nada.
    `-D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.p4-rev1"`.
    O `exit $LASTEXITCODE` é o que faz o código de saída do `idf.py` chegar ao Bash. Para o
    resumo, a linha `devkit_tester_fw.bin binary size 0x... bytes`.
+   Mudou `firmware/components/` ou `firmware/test_apps/`: compile também o app de teste do mesmo
+   alvo, `idf.py -C firmware/test_apps/<app> -B firmware/test_apps/<app>/build-<t> -D SDKCONFIG=build-<t>/sdkconfig set-target <t> build`.
 
 Não use `cd`, nem pipes que escondam o código de saída. Só repita com mais verbosidade se a
 saída não mostrar a causa.
