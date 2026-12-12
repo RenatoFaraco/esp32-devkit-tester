@@ -1,5 +1,5 @@
 /*
- * RAM image spike (#77): proves the test image fits, boots from SRAM and leaves the flash alone.
+ * The on-target test image (ADR-012): loaded into SRAM by the ROM, never written to the flash.
  *
  * How it gets here, in hardware terms: the ROM bootloader, in download mode, receives the image's
  * segments over the serial link (MEM_BEGIN/MEM_DATA/MEM_END), writes them into internal SRAM
@@ -7,18 +7,20 @@
  * The app's startup then plays the second-stage bootloader's part (clocks, watchdogs, and, in the
  * full RAM app, the SPI flash controller and the cache/MMU for PSRAM).
  *
- * What it prints (tag DKT_SPIKE), once:
+ * What it prints as log (tag dkt), once, before the protocol starts:
  * - target and silicon revision (eFuse WAFER_VERSION, via esp_chip_info), and the revision range
  *   this image was built for (P4 v3.x and v0.x/v1.x need different images, ADR-012);
  * - internal heap free / largest block / minimum: the SRAM left for the March C- test;
  * - PSRAM found by the startup (S3, C5, P4 builds);
  * - flash JEDEC ID and size through the app's driver, and the flash status registers read by the
  *   read-only guard (dkt_flash_guard.c);
- * then "alive <n>" every second, which shows the chip did not reset.
+ * then the @DKT1 handshake with the host (components/dkt_report): `hello` until `run`, the suites
+ * (#84-#86; none yet) and `done`. Without a `run` from the host it sends `abort` and stops.
  */
 #include <inttypes.h>
 #include <stdint.h>
 
+#include "dkt_report.h"
 #include "esp_chip_info.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
@@ -37,7 +39,7 @@
 #include "esp_psram.h"
 #endif
 
-static const char *const DKT_TAG = "DKT_SPIKE";
+static const char *const DKT_TAG = "dkt";
 
 static void dkt_print_chip(void) {
     esp_chip_info_t info;
@@ -105,8 +107,13 @@ void app_main(void) {
     dkt_print_memory();
     dkt_print_flash();
 
-    for (uint32_t alive = 1;; alive++) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        ESP_LOGI(DKT_TAG, "alive %" PRIu32, alive);
+    dkt_run_t run;
+    if (dkt_report_handshake(&run)) {
+        /* The suites come with #84-#86; run.flash_sector is for flash/blank-sector-write (#89). */
+        dkt_report_done();
+    }
+    /* Nothing else to do: the host resets the board back to its application (ADR-009 §4). */
+    for (;;) {
+        vTaskDelay(portMAX_DELAY);
     }
 }

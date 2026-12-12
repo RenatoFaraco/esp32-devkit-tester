@@ -15,6 +15,10 @@
 #   directory given with -isystem is treated as a system directory even when it was also given
 #   with -I. So every include directory of the IDF's components is added again with -isystem, for
 #   our library only: the IDF builds with its own flags, our code gets the strict ones.
+# Everything under firmware/ is ours: the main project, components/dkt_* and the test apps that
+# pull those components in (test_apps/<name>, whose PROJECT_DIR is not firmware/).
+get_filename_component(DKT_FIRMWARE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
 function(dkt_strict_warnings lib)
     target_compile_options(${lib} PRIVATE
         -Wall -Wextra -Werror -Wvla
@@ -28,12 +32,11 @@ function(dkt_strict_warnings lib)
         -Werror=extra
     )
 
-    idf_build_get_property(project_dir PROJECT_DIR)
     idf_build_get_property(components BUILD_COMPONENTS)
     foreach(component ${components})
         idf_component_get_property(component_dir ${component} COMPONENT_DIR)
         # Our own components (firmware/main, firmware/components/dkt_*) keep the strict check.
-        string(FIND "${component_dir}" "${project_dir}" ours)
+        string(FIND "${component_dir}" "${DKT_FIRMWARE_ROOT}" ours)
         if(ours EQUAL 0)
             continue()
         endif()

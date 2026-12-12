@@ -20,4 +20,15 @@ if(NOT (IDF_VERSION_MAJOR EQUAL 5 AND IDF_VERSION_MINOR EQUAL 5))
         "ESP-IDF ${DKT_IDF_VERSION} found; this project is validated on 5.5.x (pinned 5.5.2).")
 endif()
 
+# One version for the host and the firmware (spec result-protocol.md §11: `hello fw=` must be the
+# host's own version). host/Cargo.toml is the source; PROJECT_VER becomes the app description's
+# version, which dkt_report sends in `hello`. Editing Cargo.toml re-runs the configure step.
+set(DKT_CARGO_TOML "${CMAKE_CURRENT_LIST_DIR}/../host/Cargo.toml")
+file(STRINGS "${DKT_CARGO_TOML}" DKT_VERSION_LINE REGEX "^version = \"[^\"]+\"$" LIMIT_COUNT 1)
+string(REGEX REPLACE "^version = \"([^\"]+)\"$" "\\1" PROJECT_VER "${DKT_VERSION_LINE}")
+if(NOT PROJECT_VER MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
+    message(FATAL_ERROR "no version found in ${DKT_CARGO_TOML}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DKT_CARGO_TOML}")
+
 project(devkit_tester_fw)
