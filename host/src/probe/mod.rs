@@ -122,6 +122,10 @@ pub trait Probe {
     /// caller decodes and sanitizes them.
     fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError>;
 
+    /// Writes `bytes` to the console of the running image (the host's `run` line, spec
+    /// result-protocol.md §5), all of them or an error.
+    fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError>;
+
     /// Hard reset back to the application (ADR-009 §4); always attempted at the end of a
     /// session, also after [`load_ram`](Probe::load_ram). Ends the session: reads after it
     /// return [`ProbeError::NotConnected`].

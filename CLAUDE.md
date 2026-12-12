@@ -62,16 +62,18 @@ esp32-devkit-tester/
 │       ├── flash-safety.md   caso de segurança da flash: invariantes → controle → evidência
 │       └── hardware.md       placas reais: chip, portas, VID:PID, armadilhas
 ├── firmware/                 projeto ESP-IDF em C: um build por chip (`build-<alvo>/`)
-│   ├── CMakeLists.txt        guarda da versão do IDF (≥ 5.5.2)
+│   ├── CMakeLists.txt        guarda da versão do IDF (≥ 5.5.2); versão do firmware = a do host/Cargo.toml
 │   ├── main/                 imagem de teste só na RAM (spike #77) e a guarda da flash
 │   ├── cmake/                dkt_strict_warnings(): flags que todo componente nosso chama
 │   ├── components/dkt_*/     testes on-target (Unity) e o emissor de resultados
+│   ├── test_apps/<nome>/     apps Unity dos componentes, imagens RAM (`load_ram --elf`)
 │   └── sdkconfig.defaults[.<target>]
 ├── host/                     workspace Cargo: crate `esp32-devkit-tester`, binário `devkit-tester`
 │   ├── src/                  platform/transport → probe → runner → report → ui (ratatui); chips (dado puro)
 │   ├── examples/             probe_port, test_board, load_ram (bancada); record_session, manual_screenshots (manual)
 │   └── tests/                layering.rs, read_only.rs, usb_table.rs, manual_images.rs (guardas);
-│                             real_probe.rs (ignorado, precisa de placa); fixtures/ (fatos por chip)
+│                             protocol_fixtures.rs (capturas reais do @DKT1); real_probe.rs (ignorado,
+│                             precisa de placa); fixtures/ (fatos por chip, capturas em protocol/)
 └── scripts/                  github_bootstrap.py (labels, milestones, issues), Enable-Idf.ps1
 ```
 

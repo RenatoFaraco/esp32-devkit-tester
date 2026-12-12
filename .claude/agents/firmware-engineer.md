@@ -20,6 +20,11 @@ toca o que sai pela serial.
   o teste se registra como SKIP com o motivo.
 - Rode o build dos alvos afetados antes de dizer que terminou; gravação e testes na placa só
   se o pedido disser qual placa/porta usar.
+- Testes Unity de um componente: app em `firmware/test_apps/<nome>/` (imagem RAM, mesmos
+  defaults e a mesma guarda da flash da imagem principal), carregado pelo host com
+  `load_ram <porta> --elf firmware/test_apps/<nome>/build-<alvo>/<nome>_test.elf`; o exemplo
+  exige o resumo `N Tests 0 Failures`. Vetores de bytes do protocolo saem do lado do host
+  (mesmo vetor nos dois testes), nunca de um lado copiando o código do outro.
 
 ## Regras do firmware
 1. **C17**, `-Wall -Wextra -Werror`, sem VLA, `static` em tudo que não é API, prefixo `dkt_`.

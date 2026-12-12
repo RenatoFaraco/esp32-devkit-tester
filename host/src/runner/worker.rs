@@ -376,6 +376,10 @@ impl Probe for Cancellable {
         self.go_on()?;
         self.inner.console_read(buf, timeout)
     }
+    fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
+        self.go_on()?;
+        self.inner.console_write(bytes)
+    }
     fn hard_reset(&mut self) -> Result<(), ProbeError> {
         self.inner.hard_reset()
     }
@@ -595,6 +599,10 @@ pub(crate) mod testing {
         fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
             self.note(Step::ConsoleRead);
             self.inner.console_read(buf, timeout)
+        }
+        fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
+            self.note(Step::ConsoleWrite);
+            self.inner.console_write(bytes)
         }
         fn hard_reset(&mut self) -> Result<(), ProbeError> {
             self.note(Step::HardReset);

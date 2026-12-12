@@ -256,7 +256,7 @@ nativa, mesmo dia), imagem `build-esp32c6` (4 seções, 26 blocos ≈ 156 KiB):
 | `SPI_FLASH_MD5` do ROM | 1,89 s/MiB (flash Boya `0x684018`, 16 MB) |
 | Do salto ao `app_main` | 85 ms; heap interno livre 373 520 bytes |
 | RTC WDT na nativa / re-enumeração | nenhum reset em 15 s; a porta não re-enumera |
-| Lixo no começo do console a 460 800 | não aparece pela CH343 (aparece pela CH340K da C3) |
+| Lixo no começo do console a 460 800 | às vezes também pela CH343 (1 de 3 cargas da imagem na #80), não só pela CH340K da C3 |
 | Depois | `devkit-tester --no-tui` 11 passed, `board back to its app` |
 
 - **A flash dessa placa muda a cada boot:** o firmware do esp32-logcat grava na NVS ao subir, então
@@ -268,7 +268,8 @@ nativa, mesmo dia), imagem `build-esp32c6` (4 seções, 26 blocos ≈ 156 KiB):
 - O console da imagem começa com alguns bytes de lixo na ponte depois da carga a 460 800
   (provavelmente o que a imagem emite antes de reprogramar a UART, ainda no divisor de 460 800 que
   o ROM deixou, lido pelo host já a 115 200); a 115 200 e pela nativa não aparece. O parser do
-  protocolo (#79) tem de descartar o que não for linha `@DKT1`.
+  protocolo (#79) descarta o que não for linha `@DKT1`: o lixo cai antes da primeira linha de log
+  e o `hello` vem ~200 ms depois.
 
 ### Placa desplugada no meio do teste (critério 3)
 ESP32 DevKit V1 (`1c:c3:ab:d2:2a:18`), cabo puxado durante o sync da ponte, 2026-11-29: `uart-bridge`

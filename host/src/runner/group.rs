@@ -846,6 +846,10 @@ mod tests {
             self.note(Step::ConsoleRead);
             self.inner.console_read(buf, timeout)
         }
+        fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
+            self.note(Step::ConsoleWrite);
+            self.inner.console_write(bytes)
+        }
         fn hard_reset(&mut self) -> Result<(), ProbeError> {
             self.note(Step::HardReset);
             self.inner.hard_reset()

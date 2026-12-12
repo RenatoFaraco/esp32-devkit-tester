@@ -1,6 +1,9 @@
 # --- ESP-IDF / firmware ---
 firmware/build/
 firmware/build-*/
+firmware/test_apps/*/build-*/
+firmware/test_apps/*/sdkconfig
+firmware/test_apps/*/dependencies.lock
 # idf.py generates sdkconfig from sdkconfig.defaults*; only the defaults are versioned
 firmware/sdkconfig
 firmware/sdkconfig.old
