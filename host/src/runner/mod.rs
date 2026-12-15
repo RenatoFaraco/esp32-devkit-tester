@@ -33,6 +33,7 @@
 //! never opening a port).
 
 pub mod group;
+pub mod session;
 pub mod watch;
 pub mod worker;
 
