@@ -390,6 +390,8 @@ the factory, cannot be erased and answers even with an empty flash.
 | `--no-tui` | text report on stdout, progress on stderr |
 | `--json` | JSON report (spec `report-json.md`); implies `--no-tui` |
 | `--port X` | tests only port X (name, serial number or MAC); needs `--no-tui` or `--json` |
+| `--yes` | allows loading the test firmware into the board's RAM (nothing goes to flash); without it, `load/ram-image` is a SKIP. Needs `--no-tui` or `--json` |
+| `--firmware-dir DIR` | folder with the test firmware builds (`build-<chip>`); default: the `DKT_FIRMWARE_DIR` variable |
 | `--help`, `--version` | help and version |
 
 **Exit codes:** `0` ok · `1` some FAIL · `2` did not test (empty stdout).

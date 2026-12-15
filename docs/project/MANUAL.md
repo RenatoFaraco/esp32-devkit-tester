@@ -389,6 +389,8 @@ de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
 | `--no-tui` | relatório em texto no stdout, progresso no stderr |
 | `--json` | relatório JSON (spec `report-json.md`); implica `--no-tui` |
 | `--port X` | testa só a porta X (nome, número de série ou MAC); exige `--no-tui` ou `--json` |
+| `--yes` | autoriza carregar o firmware de teste na RAM da placa (nada vai para a flash); sem ele, `load/ram-image` sai SKIP. Exige `--no-tui` ou `--json` |
+| `--firmware-dir DIR` | pasta com os builds do firmware de teste (`build-<chip>`); sem ela, vale a variável `DKT_FIRMWARE_DIR` |
 | `--help`, `--version` | ajuda e versão |
 
 **Códigos de saída:** `0` ok · `1` algum FAIL · `2` não testou (stdout vazio).
