@@ -71,7 +71,7 @@ esp32-devkit-tester/
 ├── host/                     workspace Cargo: crate `esp32-devkit-tester`, binário `devkit-tester`
 │   ├── src/                  platform/transport → probe → runner → report → ui (ratatui); chips (dado puro)
 │   ├── examples/             probe_port, test_board, load_ram (bancada); record_session, manual_screenshots (manual)
-│   └── tests/                layering.rs, read_only.rs, usb_table.rs, manual_images.rs (guardas);
+│   └── tests/                layering.rs, rom_operations.rs, usb_table.rs, manual_images.rs (guardas);
 │                             protocol_fixtures.rs (capturas reais do @DKT1); real_probe.rs (ignorado,
 │                             precisa de placa); fixtures/ (fatos por chip, capturas em protocol/)
 └── scripts/                  github_bootstrap.py (labels, milestones, issues), Enable-Idf.ps1

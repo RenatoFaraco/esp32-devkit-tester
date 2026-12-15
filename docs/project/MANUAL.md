@@ -348,7 +348,7 @@ de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
 
 - **No fim**, cada sessão termina com um hard reset. A placa volta a rodar o firmware que tinha,
   e o relatório confirma com `✓ board back to its app`.
-- **O "nunca" é garantido no código:** um teste (`host/tests/read_only.rs`) falha o build se
+- **O "nunca" é garantido no código:** um teste (`host/tests/rom_operations.rs`) falha o build se
   alguém chamar uma função de escrita do espflash.
 - **Detalhes:** ADR-003 e ADR-009.
 

@@ -294,7 +294,7 @@ gravar nela por conta própria.
 | Depois | idem → `after.bin` | **idêntico** |
 
 Feita com o host depois do PR #69; os PRs #70–#74 mudaram o runner (fallback de porta, retentativas,
-estado do reset) mas nenhuma chamada ao espflash — a guarda `host/tests/read_only.rs` continua
+estado do reset) mas nenhuma chamada ao espflash — a guarda `host/tests/rom_operations.rs` continua
 verde. Os dois controles iguais mostram que só ligar e resetar a placa não muda a flash; o terceiro, igual
 aos dois, mostra que o testador também não muda. Hash com `Get-FileHash -Algorithm SHA256`. Para
 repetir em outra placa, escolha uma cujo firmware **não grave na flash** ao bootar (o do

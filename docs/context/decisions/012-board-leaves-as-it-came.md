@@ -196,11 +196,11 @@ record the restore journal"), nunca escrita sem diário.
   dentro dos últimos 256 KiB da flash que o próprio driver detectou (defesa em profundidade: o
   firmware não confia só no host). Uma escrita por execução (o `run` repetido é ignorado). Nada de `nvs_*`, `esp_partition_write`,
   `esp_ota_*`, `esp_efuse_write_*`, `RTC_DATA_ATTR`/`RTC_NOINIT_ATTR`. Guarda de CI no estilo do
-  `read_only.rs` sobre `firmware/components/`.
+  `rom_operations.rs` sobre `firmware/components/`.
 
 ### ADR-009 revisitado: lista fechada da v0.2
 Continua tudo o que o ADR-009 permite, e passa a ser permitido (todas as chamadas no módulo `probe`,
-cada uma num lugar só, guardadas pelo teste que substitui `host/tests/read_only.rs`):
+cada uma num lugar só, guardadas por `host/tests/rom_operations.rs`):
 
 | Operação | Volátil? | Onde/limite |
 |----------|----------|-------------|

@@ -349,7 +349,7 @@ the factory, cannot be erased and answers even with an empty flash.
 
 - **At the end**, every session ends with a hard reset. The board runs the firmware it had again,
   and the report confirms it with `✓ board back to its app`.
-- **The "never" is enforced in code:** a test (`host/tests/read_only.rs`) fails the build if
+- **The "never" is enforced in code:** a test (`host/tests/rom_operations.rs`) fails the build if
   anyone calls an espflash write function.
 - **Details:** ADR-003 and ADR-009.
 

@@ -1,109 +1,124 @@
-//! Guard of what the host may ask the ROM (ADR-003, ADR-009, ADR-012; issues #45, #78).
+//! Guard of what the host may ask the ROM (PRD v0.2 H7; ADR-003, ADR-009, ADR-012).
 //!
-//! The ROM bootloader would happily erase the flash, burn eFuses or run code from RAM if asked.
-//! The host asks only for what ADR-012 lists, so this test turns the promise into a failing
-//! build:
+//! The ROM bootloader would happily erase the flash, burn eFuses or run any code from RAM if
+//! asked. The host asks only for what ADR-012 lists, so this test turns the promise into a
+//! failing build. [`OPERATIONS`] is the whole list, in one place: each espflash API that does more
+//! than read, the only files under `src/` that may mention it, and why. An empty file list means
+//! **nowhere**.
 //!
-//! - no file under `src/` may mention an espflash API that writes or erases flash, burns eFuses,
-//!   loads the stub or disables the watchdog;
-//! - the v0.2 RAM-load operations (`load_elf_to_ram`, `checksum_md5`, `change_baud`, `set_baud`;
-//!   ADR-012 §6) may appear only in `src/probe/ram.rs`;
-//! - `write_reg` (volatile register writes) may appear only in `src/probe/rdid.rs` (SPI1 RDID,
-//!   ADR-009 §2) and `src/probe/ram.rs` (the pre-jump table, ADR-012);
-//! - the connection is built with `use_stub = false` and no baud change after the sync: the
-//!   only baud change is the one during the load, in `ram.rs`.
-//!
-//! #81 replaces this file by the full H7 guard of the PRD v0.2 (`FLASH_*` only on the restore
-//! path, with the journal's sector).
+//! Two more promises are checked here: every connection uses `use_stub = false` at 115 200 baud
+//! (the only baud change is the one during the load), and `ram.rs` writes registers only from its
+//! pre-jump table.
 //!
 //! Names come from espflash 4.5.0 (`flasher/mod.rs`, `target/mod.rs`, `command.rs`). When espflash
 //! is upgraded, review this list against its new API in the same PR.
+//!
+//! Plain reads (`GET_SECURITY_INFO`, `READ_REG`, eFuse reads through `Chip::*`), the sync of
+//! `Flasher::try_connect` (which on the ESP32-P4 v3.1/v3.2 also powers the flash with volatile
+//! `WRITE_REG`s, ADR-009 item 5) and the hard reset are always allowed and are not listed.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// espflash calls the real `Probe` is allowed to make (ADR-009 §2). Documentation for reviewers:
-/// anything new in `src/probe/espflash.rs` or `src/probe/rdid.rs` must be added here, with the
-/// reason, in the same PR.
-#[allow(dead_code)]
-const ALLOWED_ESPFLASH_CALLS: &[(&str, &str)] = &[
-    ("Connection::new", "wraps the opened port; no I/O"),
-    (
-        "Flasher::try_connect",
-        "reset + sync + detect + SPI_ATTACH/SPI_SET_PARAMS (volatile); on ESP32-P4 v3.1/v3.2 \
-         also WRITE_REG to PMU/LP_SYS to power the flash LDO and pads, as esptool does \
-         (volatile, cleared by the final reset; ADR-009, item 5)",
-    ),
-    ("Connection::detect_chip", "GET_SECURITY_INFO / READ_REG"),
-    ("Connection::security_info", "GET_SECURITY_INFO"),
-    ("Connection::read_reg", "READ_REG"),
-    (
-        "Connection::write_reg",
-        "only in rdid.rs: SPI1 RDID, restored",
-    ),
-    (
-        "Connection::reset / reset_after",
-        "hard reset back to the app",
-    ),
-    (
-        "Chip::revision / xtal_frequency / mac_address / read_efuse_le / spi_registers",
-        "eFuse and register reads",
-    ),
-    (
-        "Flasher::checksum_md5",
-        "only in ram.rs: SPI_FLASH_MD5, the chip hashes a flash region (a read, ADR-012)",
-    ),
-    (
-        "Flasher::change_baud / Connection::set_baud",
-        "only in ram.rs: CHANGE_BAUDRATE during the load over a bridge, then the local baud \
-         back to 115200 after the jump (volatile, ADR-012 §6)",
-    ),
-    (
-        "Flasher::load_elf_to_ram",
-        "only in ram.rs: MEM_BEGIN/DATA/END of the RAM test image and the jump (SRAM only)",
-    ),
-    (
-        "Connection::write_reg (ram.rs)",
-        "only the PRE_JUMP rows: ESP32-P4 FORCE_DOWNLOAD_BOOT cleared before the jump",
-    ),
-    (
-        "Connection::into_serial",
-        "the console of the image after the jump; no I/O",
-    ),
-];
+/// One espflash API and where the host may use it.
+struct Operation {
+    /// Identifier in espflash 4.5.0, matched whole.
+    api: &'static str,
+    /// Files relative to `src/`, `/`-separated; empty = forbidden everywhere.
+    allowed_in: &'static [&'static str],
+    /// The ROM command and the limit, for reviewers and for the failure message.
+    why: &'static str,
+}
 
-/// espflash APIs of the v0.2 RAM load (ADR-012 §6): allowed only in `src/probe/ram.rs`.
-const RAM_LOAD_ONLY: &[&str] = &["load_elf_to_ram", "checksum_md5", "change_baud", "set_baud"];
+const fn op(
+    api: &'static str,
+    allowed_in: &'static [&'static str],
+    why: &'static str,
+) -> Operation {
+    Operation {
+        api,
+        allowed_in,
+        why,
+    }
+}
 
-/// espflash APIs that change the board's non-volatile state, load code or leave the board in a
-/// different state. None of them may appear in `src/`.
-const FORBIDDEN: &[&str] = &[
-    // Flash writes and erases.
-    "write_bin_to_flash",
-    "write_bins_to_flash",
-    "load_image_to_flash",
-    "erase_region",
-    "erase_flash",
-    "erase_parts",
-    "FlashBegin",
-    "FlashData",
-    "FlashEnd",
-    "FlashDeflBegin",
-    "FlashDeflData",
-    "EraseFlash",
-    "EraseRegion",
-    // eFuse burns (irreversible).
-    "write_efuse",
-    // Code in RAM other than `load_elf_to_ram` (the stub, raw MEM_* commands).
-    "load_stub",
-    "MemBegin",
-    "MemData",
-    "MemEnd",
-    "RunUserCode",
-    // State changes outside the ADR-012 list (raw baud command, watchdogs).
-    "ChangeBaudrate",
-    "disable_watchdog",
-    "rtc_wdt_reset",
+const RAM: &[&str] = &["probe/ram.rs"];
+const NOWHERE: &[&str] = &[];
+const FLASH_WRITE: &str = "FLASH_*: writes the flash. Only the restore of #88 may, with the \
+                           journal's sector (ADR-012); it gets its own file here then";
+const FLASH_ERASE: &str = "erases flash outside the restore: never (ADR-012)";
+const RAW_MEM: &str = "raw MEM_*: the image goes through load_elf_to_ram only (ADR-012)";
+
+const OPERATIONS: &[Operation] = &[
+    // Volatile operations of v0.2 (ADR-012).
+    op(
+        "load_elf_to_ram",
+        RAM,
+        "MEM_BEGIN/DATA/END: the test image to SRAM and the jump",
+    ),
+    op(
+        "checksum_md5",
+        RAM,
+        "SPI_FLASH_MD5: the chip hashes a flash region (a read)",
+    ),
+    op(
+        "change_baud",
+        RAM,
+        "CHANGE_BAUDRATE: bridges only, during the load only",
+    ),
+    op(
+        "set_baud",
+        RAM,
+        "local baud back to 115200 after the jump (no command)",
+    ),
+    op(
+        "write_reg",
+        &["probe/rdid.rs", "probe/ram.rs"],
+        "WRITE_REG: SPI1 RDID, restored (rdid.rs, ADR-009) and the PRE_JUMP rows (ram.rs, ADR-012)",
+    ),
+    // Flash writes.
+    op("write_bin_to_flash", NOWHERE, FLASH_WRITE),
+    op("write_bins_to_flash", NOWHERE, FLASH_WRITE),
+    op("load_image_to_flash", NOWHERE, FLASH_WRITE),
+    op("FlashBegin", NOWHERE, FLASH_WRITE),
+    op("FlashData", NOWHERE, FLASH_WRITE),
+    op("FlashEnd", NOWHERE, FLASH_WRITE),
+    op("FlashDeflBegin", NOWHERE, FLASH_WRITE),
+    op("FlashDeflData", NOWHERE, FLASH_WRITE),
+    // Flash erases.
+    op("erase_region", NOWHERE, FLASH_ERASE),
+    op("erase_flash", NOWHERE, FLASH_ERASE),
+    op("erase_parts", NOWHERE, FLASH_ERASE),
+    op("EraseFlash", NOWHERE, FLASH_ERASE),
+    op("EraseRegion", NOWHERE, FLASH_ERASE),
+    // eFuse.
+    op(
+        "write_efuse",
+        NOWHERE,
+        "burns eFuses: irreversible, never (ADR-003)",
+    ),
+    // Code in RAM other than the test image.
+    op("load_stub", NOWHERE, "the stub is never used (ADR-012)"),
+    op("MemBegin", NOWHERE, RAW_MEM),
+    op("MemData", NOWHERE, RAW_MEM),
+    op("MemEnd", NOWHERE, RAW_MEM),
+    op("RunUserCode", NOWHERE, "leaves the ROM without a reset"),
+    // State changes outside the ADR-012 list.
+    op(
+        "ChangeBaudrate",
+        NOWHERE,
+        "raw command: change_baud in ram.rs is the only way",
+    ),
+    op(
+        "disable_watchdog",
+        NOWHERE,
+        "not needed so far; measured in #78, P4 in #90",
+    ),
+    op(
+        "rtc_wdt_reset",
+        NOWHERE,
+        "the session ends with the EN/USB hard reset",
+    ),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -140,13 +155,17 @@ fn code_lines() -> Vec<(PathBuf, usize, String)> {
     lines
 }
 
-/// Returns the forbidden names found in `line`, matched as whole identifiers.
-fn forbidden_in(line: &str) -> Vec<&'static str> {
-    FORBIDDEN
+/// The operations `line`, in the file `rel` (relative to `src/`), may not mention.
+fn misplaced_in<'a>(rel: &Path, line: &'a str) -> impl Iterator<Item = &'static Operation> + 'a {
+    // Joined with `/` on every OS, as in the table.
+    let rel: Vec<String> = rel
         .iter()
-        .copied()
-        .filter(|name| contains_identifier(line, name))
-        .collect()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    let rel = rel.join("/");
+    OPERATIONS.iter().filter(move |operation| {
+        !operation.allowed_in.contains(&rel.as_str()) && contains_identifier(line, operation.api)
+    })
 }
 
 fn contains_identifier(line: &str, name: &str) -> bool {
@@ -159,63 +178,41 @@ fn contains_identifier(line: &str, name: &str) -> bool {
 }
 
 #[test]
-fn no_flash_efuse_stub_or_watchdog_writes_in_src() {
+fn each_rom_operation_stays_in_its_file() {
     let offenders: Vec<String> = code_lines()
-        .into_iter()
-        .filter_map(|(path, line_no, line)| {
-            let found = forbidden_in(&line);
-            (!found.is_empty())
-                .then(|| format!("{}:{} ({})", path.display(), line_no, found.join(", ")))
+        .iter()
+        .flat_map(|(path, line_no, line)| {
+            misplaced_in(path, line)
+                .map(|operation| {
+                    format!(
+                        "{}:{line_no} mentions {} ({})",
+                        path.display(),
+                        operation.api,
+                        operation.why
+                    )
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
     assert!(
         offenders.is_empty(),
-        "the host never writes flash outside the restore, burns eFuses or loads the stub \
-         (ADR-003/009/012), but src/ mentions: {}",
-        offenders.join("; ")
+        "ROM operations outside the places ADR-012 allows:\n{}",
+        offenders.join("\n")
     );
 }
 
+/// A row that allows a file which no longer uses the operation is a stale permission.
 #[test]
-fn write_reg_only_in_rdid_and_ram() {
-    let allowed = [
-        Path::new("probe").join("rdid.rs"),
-        Path::new("probe").join("ram.rs"),
-    ];
-    let offenders: Vec<String> = code_lines()
-        .into_iter()
-        .filter(|(path, _, line)| !allowed.contains(path) && contains_identifier(line, "write_reg"))
-        .map(|(path, line_no, _)| format!("{}:{}", path.display(), line_no))
-        .collect();
-    assert!(
-        offenders.is_empty(),
-        "write_reg outside src/probe/rdid.rs (SPI1 RDID, ADR-009 §2) and src/probe/ram.rs \
-         (pre-jump table, ADR-012): {}",
-        offenders.join("; ")
-    );
-}
-
-#[test]
-fn ram_load_operations_only_in_ram_rs() {
-    let ram = Path::new("probe").join("ram.rs");
-    let offenders: Vec<String> = code_lines()
-        .into_iter()
-        .filter(|(path, _, _)| *path != ram)
-        .filter_map(|(path, line_no, line)| {
-            let found: Vec<&str> = RAM_LOAD_ONLY
-                .iter()
-                .copied()
-                .filter(|name| contains_identifier(&line, name))
-                .collect();
-            (!found.is_empty())
-                .then(|| format!("{}:{} ({})", path.display(), line_no, found.join(", ")))
-        })
-        .collect();
-    assert!(
-        offenders.is_empty(),
-        "RAM-load operations outside src/probe/ram.rs (ADR-012): {}",
-        offenders.join("; ")
-    );
+fn every_allowed_file_uses_its_operation() {
+    let lines = code_lines();
+    for operation in OPERATIONS {
+        for file in operation.allowed_in {
+            let used = lines.iter().any(|(path, _, line)| {
+                path == &PathBuf::from(file) && contains_identifier(line, operation.api)
+            });
+            assert!(used, "{} is allowed in {file} but not used", operation.api);
+        }
+    }
 }
 
 #[test]
@@ -269,14 +266,21 @@ fn connection_uses_rom_only_and_keeps_115200() {
 }
 
 #[test]
-fn guard_matches_whole_identifiers_only() {
-    assert_eq!(forbidden_in("flasher.erase_flash()"), vec!["erase_flash"]);
-    assert_eq!(forbidden_in("Command::FlashBegin {"), vec!["FlashBegin"]);
-    assert!(forbidden_in("let not_erase_flash_here = 1;").is_empty());
-    assert!(forbidden_in("fn my_load_stub_helper()").is_empty());
-    assert!(contains_identifier(
-        "conn.write_reg(a, b, None)",
-        "write_reg"
-    ));
-    assert!(!contains_identifier("fn write_registers()", "write_reg"));
+fn guard_matches_whole_identifiers_in_the_wrong_file_only() {
+    let found = |file: &str, line: &str| -> Vec<&str> {
+        misplaced_in(Path::new(file), line)
+            .map(|operation| operation.api)
+            .collect()
+    };
+    let espflash = "probe/espflash.rs";
+    assert_eq!(found(espflash, "flasher.erase_flash()"), ["erase_flash"]);
+    assert_eq!(found(espflash, "Command::FlashBegin {"), ["FlashBegin"]);
+    assert_eq!(
+        found("probe/ram.rs", "f.write_bin_to_flash(a)"),
+        ["write_bin_to_flash"]
+    );
+    assert_eq!(found(espflash, "conn.write_reg(a, b, None)"), ["write_reg"]);
+    assert!(found("probe/rdid.rs", "conn.write_reg(a, b, None)").is_empty());
+    assert!(found(espflash, "let not_erase_flash_here = 1;").is_empty());
+    assert!(found(espflash, "fn write_registers()").is_empty());
 }
