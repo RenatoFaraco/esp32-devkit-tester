@@ -645,8 +645,8 @@ fn the_spec_has_the_three_examples() {
 #[test]
 fn spec_example_session_c6_parses() {
     let items = example("session-c6");
-    // The ROM banner (before the jump in a real session), one IDF log line, then records only.
-    assert_eq!(items[0], Item::Reset { rst: None });
+    // Two IDF log lines (a RAM load does not reset the chip: no ROM banner), then records only.
+    assert!(matches!(items[0], Item::Log(_)));
     assert!(matches!(items[1], Item::Log(_)));
     for item in &items[2..] {
         assert!(
