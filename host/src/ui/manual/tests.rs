@@ -133,7 +133,7 @@ fn a_session_survives_its_file() {
     ));
     let report = again.report().unwrap().unwrap();
     assert_eq!(report.exit_code(), 0);
-    assert_eq!(report.summary().total, 11);
+    assert_eq!(report.summary().total, 12);
 }
 
 #[test]

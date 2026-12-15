@@ -349,7 +349,7 @@ the factory, cannot be erased and answers even with an empty flash.
 
 - **At the end**, every session ends with a hard reset. The board runs the firmware it had again,
   and the report confirms it with `✓ board back to its app`.
-- **The "never" is enforced in code:** a test (`host/tests/read_only.rs`) fails the build if
+- **The "never" is enforced in code:** a test (`host/tests/rom_operations.rs`) fails the build if
   anyone calls an espflash write function.
 - **Details:** ADR-003 and ADR-009.
 
@@ -390,6 +390,8 @@ the factory, cannot be erased and answers even with an empty flash.
 | `--no-tui` | text report on stdout, progress on stderr |
 | `--json` | JSON report (spec `report-json.md`); implies `--no-tui` |
 | `--port X` | tests only port X (name, serial number or MAC); needs `--no-tui` or `--json` |
+| `--yes` | allows loading the test firmware into the board's RAM (nothing goes to flash); without it, `load/ram-image` is a SKIP. Needs `--no-tui` or `--json` |
+| `--firmware-dir DIR` | folder with the test firmware builds (`build-<chip>`); default: the `DKT_FIRMWARE_DIR` variable |
 | `--help`, `--version` | help and version |
 
 **Exit codes:** `0` ok · `1` some FAIL · `2` did not test (empty stdout).

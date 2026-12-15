@@ -18,6 +18,14 @@ Each version has a product requirements document (in Portuguese) in
 
 ## [Unreleased]
 
+### Added
+- `load/ram-image` (#81): the tester loads its test firmware into the board's RAM through the ROM,
+  checks who answers (version, chip, MAC) and resets the board back to its app. Nothing is written
+  to flash. It runs only with the new `--yes`, together with `--no-tui` or `--json`; otherwise, and
+  always in the TUI for now, it is a SKIP. Every report has one more test.
+- `--firmware-dir DIR`, or the `DKT_FIRMWARE_DIR` variable: the folder with the test firmware builds.
+- `--json`: new suite `load` (additive, `schema_version` is still 1).
+
 ## [0.1.4] - 2026-12-06
 
 The ESP32-H2 is validated on two bench boards (silicon v0.1 and v1.2): 11/11 with the CH343 bridge

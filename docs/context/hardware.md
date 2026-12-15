@@ -259,6 +259,20 @@ nativa, mesmo dia), imagem `build-esp32c6` (4 seções, 26 blocos ≈ 156 KiB):
 | Lixo no começo do console a 460 800 | às vezes também pela CH343 (1 de 3 cargas da imagem na #80), não só pela CH340K da C3 |
 | Depois | `devkit-tester --no-tui` 11 passed, `board back to its app` |
 
+### Sessão na placa pelo testador (#81, M2)
+Mesma C6 v0.2, 2026-12-14, imagem `build-esp32c6` 0.1.4, `devkit-tester --yes --firmware-dir firmware`:
+
+| Cenário | Resultado |
+|---------|-----------|
+| Ponte CH343 + nativa, `--no-tui` | `load/ram-image` PASS 6 de 6: 148 371 bytes em 3,35 s, 3,58 s com o handshake; 12 passed, placa de volta ao app |
+| `--json` (pasta em `DKT_FIRMWARE_DIR`) | JSON válido, código 0 |
+| Sem `--yes` | SKIP "needs confirmation (TUI) or --yes", código 0 |
+| Pasta sem imagem | FAIL "test firmware for esp32c6 not found in <dir>", código 1 |
+| Cancelamento durante a carga (Ctrl+Break) | a carga termina, hard reset, código 2 em 2,2 s, stdout vazio |
+| Só pela nativa (atrás de hub) | FAIL com `os error 31` durante a carga (#73), código 1; o hard reset recupera a placa |
+
+- Logo depois de um cancelamento a nativa ainda está re-enumerando: uma execução iniciada nesse
+  instante não a encontra.
 - **A flash dessa placa muda a cada boot:** o firmware do esp32-logcat grava na NVS ao subir, então
   o MD5 de `[0, 64 KiB)` muda entre execuções separadas por um hard reset. Para conferir o MD5 do
   ROM, ler e calcular sem deixar o app rodar no meio (como acima). Ela não serve para a prova de
@@ -294,7 +308,7 @@ gravar nela por conta própria.
 | Depois | idem → `after.bin` | **idêntico** |
 
 Feita com o host depois do PR #69; os PRs #70–#74 mudaram o runner (fallback de porta, retentativas,
-estado do reset) mas nenhuma chamada ao espflash — a guarda `host/tests/read_only.rs` continua
+estado do reset) mas nenhuma chamada ao espflash — a guarda `host/tests/rom_operations.rs` continua
 verde. Os dois controles iguais mostram que só ligar e resetar a placa não muda a flash; o terceiro, igual
 aos dois, mostra que o testador também não muda. Hash com `Get-FileHash -Algorithm SHA256`. Para
 repetir em outra placa, escolha uma cujo firmware **não grave na flash** ao bootar (o do

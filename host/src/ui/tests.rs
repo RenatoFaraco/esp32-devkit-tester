@@ -574,6 +574,7 @@ fn c6_report() -> Report {
     runner::run_board(
         &mut c6_probes(&log, None),
         &board,
+        &OnBoard::NotConfirmed,
         &time,
         &time,
         &mut enumerate,
@@ -600,11 +601,16 @@ fn done_screen_snapshot() {
         lines[3]
     );
     assert!(lines[3].ends_with(" 0 ms"), "{}", lines[3]);
-    // A plain pass has no detail lines: suite headers and one line per test, nothing else.
-    assert_eq!(lines[17], "");
+    // A plain pass has no detail lines: suite headers and one line per test, nothing else. The
+    // load is not confirmed in the TUI yet (#83): its SKIP is the last line, and the body just fits.
+    assert_eq!(lines[17], "  load");
+    assert_eq!(
+        lines[18],
+        "    ○ ram-image            needs confirmation (TUI) or --yes"
+    );
     // The summary is fixed under the body, between two rules, and the body fits: no scroll.
     assert!(lines[19].starts_with(" ───"), "{}", lines[19]);
-    assert_eq!(lines[20], " Tests: 11 passed, 11 total");
+    assert_eq!(lines[20], " Tests: 11 passed, 1 skipped, 12 total");
     assert_eq!(lines[21], " ✓ board back to its app");
     assert!(lines[22].starts_with(" ───"), "{}", lines[22]);
     assert!(lines.iter().all(|line| line.chars().count() < 80));
@@ -634,7 +640,7 @@ fn ui_loop_never_blocks() {
     let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
         panic!("enter did not start a run");
     };
-    assert!(worker.submit(Job::Run(board)));
+    assert!(worker.submit(Job::Run(board, OnBoard::NotConfirmed)));
     // The runner's thread is now stuck on the board (held at the revision read)...
     assert_eq!(
         gate.reached.recv_timeout(Duration::from_secs(10)),
@@ -837,6 +843,7 @@ fn run_ports(board: &Board, probes: Vec<(&str, FakeProbe)>) -> Report {
             Box::new(probe)
         },
         board,
+        &OnBoard::NotConfirmed,
         &time,
         &time,
         &mut enumerate,
@@ -914,15 +921,15 @@ fn skip_reason_is_inline_when_it_fits() {
             "  flash",
             "    ✓ jedec-id             0x464016                                        # ms",
             "    ✓ size                 4 MB                                            # ms",
-            "",
-            "",
+            "  load",
+            "    ○ ram-image            needs confirmation (TUI) or --yes",
             "",
         ]
     );
     assert!(
         lines
             .iter()
-            .any(|line| line == " Tests: 1 failed, 10 passed, 11 total"),
+            .any(|line| line == " Tests: 1 failed, 10 passed, 1 skipped, 12 total"),
         "{}",
         lines.join(
             "
@@ -1195,7 +1202,8 @@ fn running_view_follows_unless_user_scrolled() {
     let mut app = bench_app();
     app.resize(80, 12);
     start_run(&mut app);
-    let last_row = |app: &App| screen_lines_sized(app, 80, 12)[9].clone();
+    let row = |app: &App, at: usize| screen_lines_sized(app, 80, 12)[at].clone();
+    let last_row = |app: &App| row(app, 9);
 
     app.on_event(pass(UART_BRIDGE, 350, C6_MAC));
     app.on_event(Event::TestFinished(TestResult {
@@ -1231,11 +1239,9 @@ fn running_view_follows_unless_user_scrolled() {
     app.on_key(press(KeyCode::Up));
     app.on_key(press(KeyCode::Down));
     app.on_event(Event::TestStarted(BOARD_TESTS[8]));
-    assert!(
-        last_row(&app).starts_with("    ⠋ size"),
-        "{}",
-        last_row(&app)
-    );
+    assert!(row(&app, 8).starts_with("    ⠋ size"), "{}", row(&app, 8));
+    // The load is still to come.
+    assert_eq!(last_row(&app), "    …");
     // Scrolling never cancels: `q` still does.
     assert_eq!(app.on_key(press(KeyCode::Char('q'))), Action::Cancel);
 }
@@ -1344,6 +1350,7 @@ fn run_fixture(board: &Board, probe: &FakeProbe) -> Report {
     runner::run_board(
         &mut |_: &PortDesc| -> Box<dyn Probe> { Box::new(probe.clone()) },
         board,
+        &OnBoard::NotConfirmed,
         &time,
         &time,
         &mut enumerate,
@@ -1445,7 +1452,7 @@ fn board_panel_merges_table_and_read_values() {
     // The summary stays under the panel, the footer names the other tab.
     assert_eq!(
         line_starting(&lines, " Tests:"),
-        " Tests: 10 passed, 1 skipped, 11 total"
+        " Tests: 10 passed, 2 skipped, 12 total"
     );
     assert_eq!(lines[29], " tab report   enter back to boards   q quit");
 
@@ -1812,7 +1819,7 @@ fn board_panel_scrolls_and_wraps_at_60_columns() {
         "{}",
         lines[15]
     );
-    assert_eq!(lines[12], " Tests: 10 passed, 1 skipped, 11 total");
+    assert_eq!(lines[12], " Tests: 10 passed, 2 skipped, 12 total");
     app.on_key(press(KeyCode::PageUp));
     assert_eq!(screen_lines_sized(&app, 60, 16)[2], body[hidden - 8]);
 }
@@ -1842,7 +1849,7 @@ fn unplug_mid_run_gives_fail_then_not_run() {
     let mut app = App::new();
     let board = crate::runner::worker::testing::c6_board();
     app.screen = Screen::Running(Live::new(board.clone()));
-    assert!(worker.submit(Job::Run(board)));
+    assert!(worker.submit(Job::Run(board, OnBoard::NotConfirmed)));
 
     // The UI keeps taking keys and drawing while the run goes on, without waiting on it.
     let start = Instant::now();

@@ -7,6 +7,9 @@
 //! devkit-tester --help | --version
 //! ```
 //!
+//! Without the TUI, `--yes` is the consent to load the test image into RAM (ADR-012);
+//! `--firmware-dir`, or [`FIRMWARE_DIR_VAR`], says where the images are.
+//!
 //! Lives in `ui` because it is the top of the stack: it renders the report (with the TUI's own
 //! layout, see below) and is the only other place that talks to the terminal. It never talks to
 //! a board either: like the TUI, it hands [`Job`]s to the runner's [`Worker`] and waits for its
@@ -49,6 +52,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -65,8 +69,11 @@ use crate::platform::{self, Platform};
 use crate::report::json::to_json_line;
 use crate::report::{HardReset, Report};
 use crate::runner::worker::{Event, Job, Worker, silence_shielded_panics};
-use crate::runner::{self, Board, Grouping, Identified};
+use crate::runner::{self, Board, Grouping, Identified, OnBoard};
 use crate::transport::{self, Mac, PortClass, PortDesc, classify, trusted_serial};
+
+/// Environment variable with the folder of the test images, used without `--firmware-dir`.
+pub const FIRMWARE_DIR_VAR: &str = "DKT_FIRMWARE_DIR";
 
 /// Exit code of a run with no failed test.
 pub const EXIT_PASS: u8 = 0;
@@ -92,8 +99,8 @@ devkit-tester - test an ESP32 dev board through its USB port
 
 Usage:
   devkit-tester                          interactive terminal UI
-  devkit-tester --no-tui [--port X]      plain-text report on stdout
-  devkit-tester --json [--port X]        one-line JSON report on stdout
+  devkit-tester --no-tui [options]       plain-text report on stdout
+  devkit-tester --json [options]         one-line JSON report on stdout
   devkit-tester --help | --version
 
 Options:
@@ -101,6 +108,11 @@ Options:
   --json       the report as JSON (schema v1); implies --no-tui
   --port X     test only this port: its name, its USB serial number, or the
                board MAC (the serial number of the native USB port)
+  --yes        load the test firmware into the board's RAM and talk to it; nothing
+               is written to flash. Without it that test is skipped
+  --firmware-dir DIR
+               folder with the test firmware builds (build-<chip>); default:
+               the DKT_FIRMWARE_DIR environment variable
   -h, --help   show this help and exit
   -V, --version
                show the version and exit
@@ -135,6 +147,34 @@ pub struct RunOptions {
     pub json: bool,
     /// Test only the port matching this name, USB serial number or MAC.
     pub port: Option<String>,
+    /// The user agrees to load the test image into the board's RAM.
+    pub yes: bool,
+    /// Folder with the test images; without it, [`FIRMWARE_DIR_VAR`].
+    pub firmware_dir: Option<PathBuf>,
+}
+
+impl RunOptions {
+    /// Uses `folder` (the value of [`FIRMWARE_DIR_VAR`]) when `--firmware-dir` was not given. An
+    /// empty variable is an unset one.
+    fn or_firmware_dir(mut self, folder: Option<OsString>) -> RunOptions {
+        if self.firmware_dir.is_none() {
+            self.firmware_dir = folder
+                .filter(|folder| !folder.is_empty())
+                .map(PathBuf::from);
+        }
+        self
+    }
+
+    /// What the runner may do on the board.
+    fn on_board(&self) -> OnBoard {
+        if self.yes {
+            OnBoard::Confirmed {
+                firmware_dir: self.firmware_dir.clone(),
+            }
+        } else {
+            OnBoard::NotConfirmed
+        }
+    }
 }
 
 /// A command line that cannot be run; the text is for stderr (exit code 2).
@@ -149,8 +189,8 @@ impl std::fmt::Display for UsageError {
 
 impl std::error::Error for UsageError {}
 
-/// Parses the arguments after the program name. `--json` implies `--no-tui`; `--port` needs
-/// one of them (the TUI picks its board on screen). An argument is quoted back sanitized.
+/// Parses the arguments after the program name. `--json` implies `--no-tui`; `--port`,
+/// `--yes` and `--firmware-dir` need one of them (the TUI picks its board on screen). An argument is quoted back sanitized.
 pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
     let mut no_tui = false;
     let mut options = RunOptions::default();
@@ -168,6 +208,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
         match flag.as_str() {
             "--no-tui" if inline.is_none() => no_tui = true,
             "--json" if inline.is_none() => options.json = true,
+            "--yes" if inline.is_none() => options.yes = true,
             "-h" | "--help" if inline.is_none() => help = true,
             "-V" | "--version" if inline.is_none() => version = true,
             "--port" => {
@@ -186,6 +227,18 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
                         return Err(UsageError(
                             "--port needs a port name, USB serial number or MAC".to_owned(),
                         ));
+                    }
+                }
+            }
+            "--firmware-dir" => {
+                if options.firmware_dir.is_some() {
+                    return Err(UsageError("--firmware-dir given twice".to_owned()));
+                }
+                let value = inline.map(OsString::from).or_else(|| args.next());
+                match value.filter(|value| !value.to_string_lossy().trim().is_empty()) {
+                    Some(value) => options.firmware_dir = Some(PathBuf::from(value)),
+                    None => {
+                        return Err(UsageError("--firmware-dir needs a folder".to_owned()));
                     }
                 }
             }
@@ -210,6 +263,14 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
         return Err(UsageError(
             "--port needs --no-tui or --json (the TUI picks the board on screen)".to_owned(),
         ));
+    }
+    for (given, flag) in [
+        (options.yes, "--yes"),
+        (options.firmware_dir.is_some(), "--firmware-dir"),
+    ] {
+        if given {
+            return Err(UsageError(format!("{flag} needs --no-tui or --json")));
+        }
     }
     Ok(Command::Tui)
 }
@@ -239,7 +300,11 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> u8 {
         platform::detect(),
         &mut stderr,
         &mut |command| match command {
-            Command::Run(options) => run_system(options),
+            Command::Run(options) => run_system(
+                &options
+                    .clone()
+                    .or_firmware_dir(std::env::var_os(FIRMWARE_DIR_VAR)),
+            ),
             Command::Tui | Command::Help | Command::Version => tui_system(),
         },
     )
@@ -475,7 +540,10 @@ pub(crate) fn execute(
     }
 
     let _ = writeln!(stderr, "{}", testing_message(&board, session.ellipsis()));
-    if !session.worker.submit(Job::Run(board.clone())) {
+    if !session
+        .worker
+        .submit(Job::Run(board.clone(), options.on_board()))
+    {
         let _ = writeln!(stderr, "devkit-tester: the runner thread is gone");
         return EXIT_NO_RUN;
     }

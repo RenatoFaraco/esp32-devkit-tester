@@ -50,7 +50,7 @@ use crate::chips::Chip;
 use crate::report::{Report, SafeText, TestId, TestResult};
 use crate::runner::watch::Watcher;
 use crate::runner::worker::{Event, Job, Worker, silence_shielded_panics};
-use crate::runner::{self, Board, Grouping, Identified};
+use crate::runner::{self, Board, Grouping, Identified, OnBoard};
 use crate::transport::{self, Mac, PortClass, PortDesc};
 
 mod board_view;
@@ -1162,7 +1162,7 @@ fn event_loop(
             let submitted = match app.on_key(key) {
                 Action::Quit => return Ok(()),
                 Action::Identify(ports) => worker.submit(Job::Identify(ports)),
-                Action::Run(board) => worker.submit(Job::Run(board)),
+                Action::Run(board) => worker.submit(Job::Run(board, OnBoard::NotConfirmed)),
                 Action::Cancel => {
                     worker.cancel();
                     true

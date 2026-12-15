@@ -1,5 +1,5 @@
 //! The ROM operations of v0.2 that go beyond reading (ADR-012, "lista fechada da v0.2"), in one
-//! file so the guard in `tests/read_only.rs` can hold them here:
+//! file so the guard in `tests/rom_operations.rs` can hold them here:
 //!
 //! - `SPI_FLASH_MD5` ([`flash_md5`]): the chip hashes a flash region itself; a read;
 //! - `CHANGE_BAUDRATE` ([`raise_baud`]): volatile, bridges only, during the load only;

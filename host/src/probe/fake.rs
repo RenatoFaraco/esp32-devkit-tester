@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -71,6 +73,19 @@ pub enum Step {
     HardReset,
 }
 
+/// One step of a scripted console ([`FakeProbe::with_console_script`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConsoleStep {
+    /// The image writes these bytes.
+    Bytes(Vec<u8>),
+    /// The image says nothing for this long: reads time out and the fake time advances.
+    Silence(Duration),
+    /// Nothing more comes until the host writes to the console (`run`).
+    AwaitWrite,
+    /// Reads fail with this error from here on (cable pulled).
+    Error(ProbeError),
+}
+
 /// A [`Probe`] that replays one recorded board.
 #[derive(Debug, Clone)]
 pub struct FakeProbe {
@@ -88,7 +103,9 @@ pub struct FakeProbe {
     connected: bool,
     calls: Vec<Step>,
     flash_md5: HashMap<(u32, u32), [u8; 16]>,
-    console: VecDeque<u8>,
+    console: VecDeque<ConsoleStep>,
+    /// Milliseconds, shared with the test's clock: an empty console read advances it.
+    time: Arc<AtomicU64>,
     /// Bytes the code under test wrote to the console.
     written: Vec<u8>,
     /// Label of the image loaded by [`Probe::load_ram`] (it then "runs" until the reset).
@@ -176,6 +193,7 @@ impl FakeProbe {
             calls: Vec::new(),
             flash_md5: HashMap::new(),
             console: VecDeque::new(),
+            time: Arc::default(),
             written: Vec::new(),
             loaded: None,
         })
@@ -230,7 +248,23 @@ impl FakeProbe {
 
     /// Bytes the loaded image writes to its console, read by [`Probe::console_read`].
     pub fn with_console(mut self, bytes: &[u8]) -> FakeProbe {
-        self.console.extend(bytes);
+        self.console.push_back(ConsoleStep::Bytes(bytes.to_vec()));
+        self
+    }
+
+    /// What the loaded image's console does, step by step; silent after the last step.
+    pub fn with_console_script(
+        mut self,
+        steps: impl IntoIterator<Item = ConsoleStep>,
+    ) -> FakeProbe {
+        self.console.extend(steps);
+        self
+    }
+
+    /// Advances `time` (milliseconds) by the timeout of every empty console read, as the real
+    /// port does with the real clock.
+    pub fn with_time(mut self, time: Arc<AtomicU64>) -> FakeProbe {
+        self.time = time;
         self
     }
 
@@ -353,18 +387,38 @@ impl Probe for FakeProbe {
         })
     }
 
-    fn console_read(&mut self, buf: &mut [u8], _timeout: Duration) -> Result<usize, ProbeError> {
+    fn console_read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProbeError> {
         self.enter(Step::ConsoleRead)?;
         if self.loaded.is_none() {
             return Err(ProbeError::Unsupported(
                 "no test image is running".to_owned(),
             ));
         }
-        let n = buf.len().min(self.console.len());
-        for (slot, byte) in buf.iter_mut().zip(self.console.drain(..n)) {
-            *slot = byte;
-        }
-        Ok(n)
+        let waited = match self.console.front_mut() {
+            Some(ConsoleStep::Bytes(bytes)) => {
+                let n = buf.len().min(bytes.len());
+                for (slot, byte) in buf.iter_mut().zip(bytes.drain(..n)) {
+                    *slot = byte;
+                }
+                if bytes.is_empty() {
+                    self.console.pop_front();
+                }
+                return Ok(n);
+            }
+            Some(ConsoleStep::Error(error)) => return Err(error.clone()),
+            Some(ConsoleStep::Silence(left)) => {
+                let waited = timeout.min(*left);
+                *left -= waited;
+                if left.is_zero() {
+                    self.console.pop_front();
+                }
+                waited
+            }
+            Some(ConsoleStep::AwaitWrite) | None => timeout,
+        };
+        let ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
+        self.time.fetch_add(ms, Ordering::SeqCst);
+        Ok(0)
     }
 
     fn console_write(&mut self, bytes: &[u8]) -> Result<(), ProbeError> {
@@ -375,6 +429,9 @@ impl Probe for FakeProbe {
             ));
         }
         self.written.extend_from_slice(bytes);
+        if self.console.front() == Some(&ConsoleStep::AwaitWrite) {
+            self.console.pop_front();
+        }
         Ok(())
     }
 

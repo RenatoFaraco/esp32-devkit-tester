@@ -56,9 +56,13 @@ Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como únic
 - [x] Caso de segurança da flash, ADR-012 endurecido (restaurar só o que é provadamente nosso) e
       matriz de compatibilidade por chip; README revisto
 - [x] Spikes: imagem RAM nos 7 alvos (fw) e carga/MD5/baud pelo ROM no espflash (host) — #77, #78 (por chip na #90)
-- [ ] Protocolo: parser `@DKT1` no host; emissor `dkt_report` no firmware
-- [ ] Sessão na placa (carga, console, handshake) e catálogo v0.2 no runner/report e no `--json`
-- [ ] Consentimento (tudo / só RAM / só ROM), `--yes`, `--no-flash-write`, progresso
+- [x] Protocolo: parser `@DKT1` no host (#79); emissor `dkt_report` no firmware (#80)
+- [x] Sessão na placa: carga, console, handshake e `load/ram-image` no relatório e no `--json` (#81);
+      `--yes` e `--firmware-dir` só na linha de comando
+- [ ] Catálogo v0.2 (`mem`, `cpu`, `clock`, `flash`) e regras do host no runner/report e no `--json` (#82).
+      Cada teste entra no plano do host junto com a suíte dele no firmware: antes disso ele sairia
+      FAIL "the firmware did not plan this test"
+- [ ] Consentimento na TUI (tudo / só RAM / só ROM), `--no-flash-write`, progresso (#83)
 - [ ] Suítes `mem` (SRAM/PSRAM March C-), `cpu`, `clock`; flash só leitura
 - [ ] Portões de segurança (SDM, Secure Boot, flash cifrada) e campo `ram_image` na tabela
 - [ ] Diário de restauração, restauração pendente, `--forget-restore`; teste de escrita no setor

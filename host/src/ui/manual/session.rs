@@ -391,7 +391,15 @@ pub fn capture(
     };
     let report = match board.filter(|_| options.run) {
         Some(board) => {
-            let report = runner::run_board(probe, &board, clock, sleeper, enumerate, &mut |_| {});
+            let report = runner::run_board(
+                probe,
+                &board,
+                &runner::OnBoard::NotConfirmed,
+                clock,
+                sleeper,
+                enumerate,
+                &mut |_| {},
+            );
             let line = to_json_line(&report).map_err(|error| error.to_string())?;
             Some(serde_json::from_str(&line).map_err(|error| error.to_string())?)
         }

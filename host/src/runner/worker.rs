@@ -30,7 +30,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::group::{Board, Grouping, Identified, identify, run_board};
-use super::{Clock, Progress, Sleeper, SystemClock};
+use super::{Clock, OnBoard, Progress, Sleeper, SystemClock};
 use crate::chips::{Chip, ChipIdentity};
 use crate::probe::{
     EmbeddedMem, EspflashProbe, FlashId, LoadProgress, LoadStats, Probe, ProbeError, RamImage,
@@ -44,8 +44,8 @@ use crate::transport::{self, Mac, PortDesc};
 pub enum Job {
     /// Open each port once to read its MAC (ADR-008 §4); only after the user confirmed.
     Identify(Vec<PortDesc>),
-    /// Run the v0.1 catalog on one board, all its ports.
-    Run(Board),
+    /// Run the catalog on one board, all its ports; the test image is loaded only if confirmed.
+    Run(Board, OnBoard),
 }
 
 /// What the background threads tell the UI.
@@ -221,7 +221,7 @@ where
     fn handle(&mut self, job: Job) {
         match job {
             Job::Identify(ports) => self.identify(&ports),
-            Job::Run(board) => self.run(&board),
+            Job::Run(board, on_board) => self.run(&board, &on_board),
         }
     }
 
@@ -250,7 +250,7 @@ where
         self.send(Event::IdentifyFinished);
     }
 
-    fn run(&mut self, board: &Board) {
+    fn run(&mut self, board: &Board, on_board: &OnBoard) {
         let cancel = Arc::clone(&self.cancel);
         let Context {
             make_probe,
@@ -284,6 +284,7 @@ where
         let report = run_board(
             &mut factory,
             board,
+            on_board,
             &*time,
             &sleeper,
             &mut ports,
@@ -655,6 +656,7 @@ mod tests {
     use super::*;
     use crate::probe::fake::Step;
     use crate::report::State;
+    use crate::runner::RAM_IMAGE;
     use crate::runner::{BOARD_TESTS, UART_BRIDGE, USB_SERIAL_JTAG};
 
     fn is_end(event: &Event) -> bool {
@@ -672,7 +674,7 @@ mod tests {
             tx,
         )
         .unwrap();
-        assert!(worker.submit(Job::Run(c6_board())));
+        assert!(worker.submit(Job::Run(c6_board(), OnBoard::NotConfirmed)));
         let events = collect_until(&rx, is_end);
         assert!(worker.shutdown(Duration::from_secs(5)));
 
@@ -686,6 +688,8 @@ mod tests {
             expected.push(Event::TestStarted(id));
             expected.push(Event::TestFinished(finished_of(&events, id)));
         }
+        // Without consent the load is skipped, so it never starts.
+        expected.push(Event::TestFinished(finished_of(&events, RAM_IMAGE)));
         expected.push(Event::TestStarted(USB_SERIAL_JTAG));
         expected.push(Event::Waiting {
             port: native("COM11", "E8:F6:0A:F7:FF:D4"),
@@ -702,13 +706,13 @@ mod tests {
         }
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 0 failed, 11 passed, 0 skipped, 11 total"
+            "Tests: 0 failed, 11 passed, 1 skipped, 12 total"
         );
         assert!(
             report
                 .tests()
                 .iter()
-                .all(|test| test.outcome.state() == State::Pass)
+                .all(|test| (test.outcome.state() == State::Pass) == (test.id != RAM_IMAGE))
         );
     }
 
@@ -734,7 +738,7 @@ mod tests {
             tx,
         )
         .unwrap();
-        assert!(worker.submit(Job::Run(c6_board())));
+        assert!(worker.submit(Job::Run(c6_board(), OnBoard::NotConfirmed)));
         assert_eq!(
             gate.reached.recv_timeout(Duration::from_secs(10)),
             Ok(Step::Revision)
@@ -774,7 +778,7 @@ mod tests {
 
         // The worker takes the next job with the flag cleared (the gate is opened in advance).
         gate.release.send(()).unwrap();
-        assert!(worker.submit(Job::Run(c6_board())));
+        assert!(worker.submit(Job::Run(c6_board(), OnBoard::NotConfirmed)));
         let events = collect_until(&rx, is_end);
         assert!(matches!(events.last(), Some(Event::RunFinished(_))));
         assert!(worker.shutdown(Duration::from_secs(5)));

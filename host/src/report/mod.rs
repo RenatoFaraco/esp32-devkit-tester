@@ -145,16 +145,20 @@ pub enum Suite {
     Efuse,
     /// SPI flash: JEDEC ID and size.
     Flash,
+    /// The test image loaded into RAM through the ROM (v0.2).
+    Load,
 }
 
 impl Suite {
-    /// Stable lowercase name used in the report (`"port"`, `"rom"`, `"efuse"`, `"flash"`).
+    /// Stable lowercase name used in the report (`"port"`, `"rom"`, `"efuse"`, `"flash"`,
+    /// `"load"`).
     pub fn as_str(self) -> &'static str {
         match self {
             Suite::Port => "port",
             Suite::Rom => "rom",
             Suite::Efuse => "efuse",
             Suite::Flash => "flash",
+            Suite::Load => "load",
         }
     }
 }

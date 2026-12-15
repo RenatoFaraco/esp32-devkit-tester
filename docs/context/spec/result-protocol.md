@@ -99,13 +99,15 @@ registro caber em 255 bytes.
 | De | Até | Teto | Estourou |
 |----|-----|------|----------|
 | resposta do `MEM_END` | primeiro `hello` válido | 5 s | `load/ram-image` = `fail` "no hello from the test firmware within 5 s" |
-| `run` enviado | primeiro `begin` | 2 s | `load/ram-image` = `fail` "the firmware did not start after run" |
+| `run` enviado | primeiro `begin` (ou `done`) | 2 s | `load/ram-image` = `fail` "the firmware did not start after run" |
 | `start` | `test` do mesmo teste | timeout do teste no catálogo (§8) | o teste = `fail` "timeout after <n> ms"; resto `not run` |
 | `test`/`end`/`begin` | próximo registro | 2 s (fora de um teste) | o próximo teste planejado = `fail` "the firmware stopped responding" |
 | — | `done` | soma dos timeouts do plano + 10 s | idem |
 
-O host envia o `run` uma vez por `hello` recebido até ver um `begin` (o primeiro `run` pode se
-perder no salto do baud). O firmware ignora `run` repetido depois do primeiro.
+O host envia o `run` uma vez por `hello` recebido até ver um `begin` ou um `done` (o
+primeiro `run` pode se perder no salto do baud). O firmware ignora `run` repetido depois do primeiro.
+Um `done` sem nenhum `begin` (imagem sem suítes: `done pass=0 fail=0 skip=0`) também encerra essa
+espera e vale como carga aceita.
 
 ## 7. O que o host faz com o que não é um registro válido
 
@@ -152,7 +154,7 @@ em cada chip e pode reduzir `R`; o valor fica nesta tabela.
 
 | Teste | Quem | `read` | Regra do host | SKIP quando | Timeout |
 |-------|------|--------|---------------|-------------|---------|
-| `ram-image` | host | — (host escreve "`<n>` bytes in `<ms>` ms, firmware `<fw>`") | `pass` se o `MEM_*` terminou e o `hello` confere (§7); `fail` se a imagem do alvo não foi achada ("test firmware for esp32c6 not found in <dir>"), a carga falhou ou o `hello` diverge | "needs confirmation (TUI) or --yes" · "Secure Download Mode: the ROM refuses to load code into RAM" | 60 s (carga) + §6 |
+| `ram-image` | host | — (host escreve "`<n>` bytes in `<ms>` ms, firmware `<fw>`") | `pass` se o `MEM_*` terminou e o `hello` confere (§7); `fail` se nenhum diretório foi configurado ("no test firmware folder: use --firmware-dir or DKT_FIRMWARE_DIR"), a imagem do alvo não foi achada ("test firmware for esp32c6 not found in <dir>"), há mais de uma imagem para a mesma revisão ("more than one test image for v<rev>: <pastas>"), a carga falhou ou o `hello` diverge | "needs confirmation (TUI) or --yes" · "Secure Download Mode: the ROM refuses to load code into RAM" · há imagem do alvo, mas nenhuma para a revisão de silício lida (ADR-012, emenda de 2026-12-04): "no test image for <chip> v<rev>" · revisão não lida (sem ela não se escolhe imagem): "not run: rom/revision failed" | 60 s (carga) + §6 |
 
 ### `mem`
 
@@ -210,8 +212,8 @@ para a spec não divergir do parser.
 
 <!-- example: session-c6 -->
 ```
-ESP-ROM:esp32c6-20220919
 I (31) cpu_start: Unicore app
+I (184) main_task: Calling app_main()
 @DKT1 hello proto=1 fw=0.2.0 target=esp32c6 mac=e8:f6:0a:f7:ff:d4 image=full idf=v5.5.2 *....
 @DKT1 run flash-sector=0x00FFF000 *....
 @DKT1 begin suite=flash tests=jedec-from-app,read-crosscheck,blank-sector-write *....
@@ -230,8 +232,8 @@ I (31) cpu_start: Unicore app
 @DKT1 end suite=mem pass=1 fail=0 skip=2 *....
 @DKT1 done pass=4 fail=0 skip=2 *....
 ```
-A segunda linha (`run`) é do host; as duas primeiras são log. Um teste `skip` não precisa de
-`start` (não rodou nada para cronometrar).
+As duas primeiras linhas são log (sem banner do ROM: a carga pela RAM não reseta o chip); a linha
+`run` é do host. Um teste `skip` não precisa de `start` (não rodou nada para cronometrar).
 
 <!-- example: fail-march -->
 ```
