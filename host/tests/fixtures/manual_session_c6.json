@@ -2,7 +2,7 @@
   "format_version": 1,
   "captured": {
     "date": "2026-11-27T00:00:00Z",
-    "host_version": "0.0.1",
+    "host_version": "0.1.4",
     "note": "synthetic: the C6 fixture through FakeProbe (CH343 + native)",
     "port": null,
     "run": true
@@ -92,8 +92,8 @@
     "summary": {
       "failed": 0,
       "passed": 11,
-      "skipped": 0,
-      "total": 11
+      "skipped": 1,
+      "total": 12
     },
     "tests": [
       {
@@ -205,11 +205,21 @@
         "reason": null,
         "state": "pass",
         "suite": "flash"
+      },
+      {
+        "duration_ms": 0,
+        "expected": null,
+        "finding": null,
+        "name": "ram-image",
+        "read": null,
+        "reason": "needs confirmation (TUI) or --yes",
+        "state": "skip",
+        "suite": "load"
       }
     ],
     "tool": {
       "name": "devkit-tester",
-      "version": "0.0.1"
+      "version": "0.1.4"
     }
   }
 }

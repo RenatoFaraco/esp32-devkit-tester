@@ -108,6 +108,7 @@ fn json() -> RunOptions {
     RunOptions {
         json: true,
         port: None,
+        ..RunOptions::default()
     }
 }
 
@@ -143,13 +144,15 @@ fn parses_flags_and_port_forms() {
         parse_args(args(&["--no-tui"])),
         Ok(Command::Run(RunOptions {
             json: false,
-            port: None
+            port: None,
+            ..RunOptions::default()
         }))
     );
     let port = |value: &str| {
         Ok(Command::Run(RunOptions {
             json: false,
             port: Some(value.to_owned()),
+            ..RunOptions::default()
         }))
     };
     // A port name, a USB serial number or a MAC; separate or after `=`; any order.
@@ -186,6 +189,7 @@ fn json_implies_no_tui() {
     let expected = Ok(Command::Run(RunOptions {
         json: true,
         port: None,
+        ..RunOptions::default()
     }));
     assert_eq!(parse_args(args(&["--json"])), expected);
     assert_eq!(parse_args(args(&["--no-tui", "--json"])), expected);
@@ -194,7 +198,82 @@ fn json_implies_no_tui() {
         Ok(Command::Run(RunOptions {
             json: true,
             port: Some("COM13".to_owned()),
+            ..RunOptions::default()
         }))
+    );
+}
+
+#[test]
+fn yes_and_firmware_dir_are_for_runs_without_the_tui() {
+    let run = |list: &[&str]| match parse_args(args(list)) {
+        Ok(Command::Run(options)) => options,
+        other => panic!("{list:?}: {other:?}"),
+    };
+    let folder = |name: &str| Some(PathBuf::from(name));
+
+    // Nothing is loaded unless the user says so, folder or no folder.
+    assert_eq!(run(&["--no-tui"]).on_board(), OnBoard::NotConfirmed);
+    assert_eq!(
+        run(&["--json", "--firmware-dir", "fw"]).on_board(),
+        OnBoard::NotConfirmed
+    );
+    let confirmed = run(&["--no-tui", "--yes", "--firmware-dir=C:\\my fw"]);
+    assert_eq!(
+        confirmed.on_board(),
+        OnBoard::Confirmed {
+            firmware_dir: folder("C:\\my fw")
+        }
+    );
+
+    // The environment is only the default, and an empty variable is an unset one.
+    let env = |value: &str| Some(OsString::from(value));
+    assert_eq!(
+        confirmed.or_firmware_dir(env("other")).firmware_dir,
+        folder("C:\\my fw")
+    );
+    let yes = run(&["--json", "--yes"]);
+    assert_eq!(
+        yes.clone().or_firmware_dir(env("other")).firmware_dir,
+        folder("other")
+    );
+    assert_eq!(yes.clone().or_firmware_dir(env("")).firmware_dir, None);
+    assert_eq!(yes.or_firmware_dir(None).firmware_dir, None);
+
+    assert_eq!(
+        parse_args(args(&["--yes"])),
+        Err(UsageError("--yes needs --no-tui or --json".to_owned()))
+    );
+    for bad in [
+        &["--firmware-dir", "fw"][..],
+        &["--no-tui", "--firmware-dir"],
+        &["--no-tui", "--firmware-dir="],
+        &["--no-tui", "--firmware-dir", "a", "--firmware-dir", "b"],
+        &["--no-tui", "--yes=no"],
+    ] {
+        assert!(parse_args(args(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn yes_without_a_folder_fails_the_load_and_exits_1() {
+    let never = AtomicBool::new(false);
+    let ran = execute_with(
+        RunOptions {
+            yes: true,
+            ..json()
+        },
+        vec![ch343("COM13"), c6_native()],
+        bench_probes(),
+        c6_enumerate(),
+        &never,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+    let value: Value = serde_json::from_str(&ran.stdout).unwrap();
+    let load = &value["tests"][11];
+    assert_eq!(load["suite"], "load");
+    assert_eq!(
+        load["reason"],
+        "no test firmware folder: use --firmware-dir or DKT_FIRMWARE_DIR"
     );
 }
 
@@ -267,6 +346,7 @@ fn no_board_exits_2_with_empty_stdout() {
     let options = RunOptions {
         json: true,
         port: Some("COM99".to_owned()),
+        ..RunOptions::default()
     };
     let ran = execute_with(
         options,
@@ -378,6 +458,7 @@ fn port_selects_by_name_serial_or_mac() {
     let options = RunOptions {
         json: true,
         port: Some("E8-F6-0A-F7-FF-D4".to_owned()),
+        ..RunOptions::default()
     };
     let ran = execute_with(
         options,
@@ -399,6 +480,7 @@ fn port_selects_by_name_serial_or_mac() {
     let options = RunOptions {
         json: false,
         port: Some("5D28088406".to_owned()),
+        ..RunOptions::default()
     };
     let ran = execute_with(
         options,
@@ -433,6 +515,7 @@ fn port_selects_by_name_serial_or_mac() {
         RunOptions {
             json: false,
             port: Some("COM13".to_owned()),
+            ..RunOptions::default()
         },
         vec![ch343("COM13")],
         c6_probes(&Log::default(), None),
@@ -471,7 +554,7 @@ fn json_run_prints_one_document_and_exits_0() {
     assert_eq!(ran.stdout.matches('\n').count(), 1);
     assert!(ran.stdout.is_ascii());
     let value: Value = serde_json::from_str(&ran.stdout).unwrap();
-    assert_eq!(value["summary"]["total"], 11);
+    assert_eq!(value["summary"]["total"], 12);
     assert_eq!(value["summary"]["failed"], 0);
     assert_eq!(value["board"]["mac"], C6_MAC);
     // No port name anywhere in the document (D1).
@@ -520,14 +603,19 @@ fn unplug_mid_run_gives_fail_then_not_run() {
         lines[at + 2].trim_end(),
         "    - size                 not run: flash/jedec-id failed"
     );
+    assert_eq!(lines[at + 3].trim_end(), "  load");
+    assert_eq!(
+        lines[at + 4].trim_end(),
+        "    - ram-image            not run: flash/jedec-id failed"
+    );
     assert!(
-        lines[at + 3].trim_start().starts_with("----"),
+        lines[at + 5].trim_start().starts_with("----"),
         "{}",
-        lines[at + 3]
+        lines[at + 5]
     );
     assert!(
         ran.stdout
-            .contains(" Tests: 1 failed, 9 passed, 1 skipped, 11 total"),
+            .contains(" Tests: 1 failed, 9 passed, 2 skipped, 12 total"),
         "{}",
         ran.stdout
     );
@@ -655,6 +743,7 @@ fn run_fixture(board: &Board, probe: &FakeProbe) -> Report {
     runner::run_board(
         &mut |_: &PortDesc| -> Box<dyn Probe> { Box::new(probe.clone()) },
         board,
+        &OnBoard::NotConfirmed,
         &time,
         &time,
         &mut enumerate,
@@ -692,6 +781,7 @@ fn c6_report() -> Report {
     runner::run_board(
         &mut c6_probes(&log, None),
         &c6_board(),
+        &OnBoard::NotConfirmed,
         &time,
         &time,
         &mut enumerate,
@@ -758,7 +848,10 @@ fn text_report_matches_the_mockup() {
     );
     assert_eq!(
         lines[board + 5..],
-        [" Tests: 11 passed, 11 total", " ✓ board back to its app"]
+        [
+            " Tests: 11 passed, 1 skipped, 12 total",
+            " ✓ board back to its app"
+        ]
     );
     assert!(text.ends_with("app\n"));
 }

@@ -119,6 +119,7 @@ fn main() -> ExitCode {
     let report = runner::run_board(
         &mut probe,
         board,
+        &runner::OnBoard::NotConfirmed,
         &clock,
         &clock,
         &mut enumerate,

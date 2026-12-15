@@ -24,6 +24,9 @@
 //! [`run_board`] tests one of them in sequence: primary port first, then the others, waiting
 //! for the native port to re-enumerate after each hard reset.
 //!
+//! # On the board (v0.2)
+//! [`onboard`] runs [`RAM_IMAGE`] as the last step of the primary port's session: it loads the
+//! test image into RAM and talks to it with the rules of [`session`] (a pure state machine).
 //!
 //! # Threads and events (#20, ADR-011 §5)
 //! The functions above are sequential and blocking. [`run_board`] and [`run_suites`] report what
@@ -33,6 +36,7 @@
 //! never opening a port).
 
 pub mod group;
+pub mod onboard;
 pub mod session;
 pub mod watch;
 pub mod worker;
@@ -41,6 +45,7 @@ pub use self::group::{
     Board, Grouping, Identified, POLL_INTERVAL, PreGroup, REENUMERATE_TIMEOUT, identify, merge,
     pre_group, run_board,
 };
+pub use self::onboard::OnBoard;
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -324,6 +329,9 @@ pub const BOARD_TESTS: [TestId; 9] = [
     FLASH_SIZE,
 ];
 
+/// `load/ram-image`: the test image is loaded into RAM, starts and says who it is ([`onboard`]).
+pub const RAM_IMAGE: TestId = TestId::new(Suite::Load, "ram-image");
+
 /// Value read by `efuse/embedded-flash` when the package has no flash: the flash is external
 /// (spec §4). The Board panel tells the two cases apart by it.
 pub const NO_EMBEDDED_FLASH: &str = "none";
@@ -335,21 +343,21 @@ pub const FAIL_BLANK_FLASH: &str = "no flash answered RDID (0x000000/0xFFFFFF)";
 pub const FAIL_MAC_EFUSE_MISMATCH: &str =
     "MAC decoded from the eFuse words differs from the ROM MAC";
 
-/// The v0.1 test plan of one board, in catalog order (spec §4, D7): `port/uart-bridge` only
-/// when the board has a bridge port, `port/usb-serial-jtag` always, then [`BOARD_TESTS`].
+/// The test plan of one board, in catalog order (spec §4, D7): `port/uart-bridge` only when the
+/// board has a bridge port, `port/usb-serial-jtag` always, then [`BOARD_TESTS`] and [`RAM_IMAGE`].
 ///
-/// `caps` is the chip row (`None` when no port identified the chip). No v0.1 test depends on it
-/// (a test that does not apply is a SKIP, never left out), but the catalog is per chip from
-/// v0.2 on.
+/// `caps` is the chip row (`None` when no port identified the chip). No test depends on it
+/// yet (a test that does not apply is a SKIP, never left out).
 pub fn catalog(caps: Option<&ChipCaps>, has_bridge: bool) -> Vec<TestId> {
-    // Every v0.1 chip has the same catalog; see the doc comment.
+    // Every chip has the same catalog so far; see the doc comment.
     let _ = caps;
-    let mut plan = Vec::with_capacity(BOARD_TESTS.len() + 2);
+    let mut plan = Vec::with_capacity(BOARD_TESTS.len() + 3);
     if has_bridge {
         plan.push(UART_BRIDGE);
     }
     plan.push(USB_SERIAL_JTAG);
     plan.extend(BOARD_TESTS);
+    plan.push(RAM_IMAGE);
     plan
 }
 
@@ -1124,7 +1132,7 @@ mod tests {
         assert_eq!(text(size.reason()), Some("not run: flash/jedec-id failed"));
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 8 passed, 2 skipped, 11 total"
+            "Tests: 1 failed, 8 passed, 3 skipped, 12 total"
         );
         assert_eq!(
             text(report.hard_reset().reason()),
@@ -1152,7 +1160,7 @@ mod tests {
             );
         }
         // Passed: uart-bridge, chip-identity. Skipped: usb-serial-jtag (native port not
-        // connected) and the 7 tests after revision.
+        // connected) and the 8 tests after revision.
         let summary = report.summary();
         assert_eq!(
             (
@@ -1161,7 +1169,7 @@ mod tests {
                 summary.skipped,
                 summary.total
             ),
-            (2, 1, 8, 11)
+            (2, 1, 9, 12)
         );
         assert!(report.hard_reset().is_done());
     }
@@ -1199,6 +1207,7 @@ mod tests {
             "efuse/embedded-flash",
             "flash/jedec-id",
             "flash/size",
+            "load/ram-image",
         ];
         for fixture in FIXTURES {
             let caps = caps_of(fixture);

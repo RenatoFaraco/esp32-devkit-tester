@@ -27,8 +27,9 @@
 use std::time::Duration;
 
 use super::{
-    BOARD_TESTS, Clock, PortSync, Progress, Sleeper, SuiteFacts, SyncError, UART_BRIDGE,
-    USB_SERIAL_JTAG, catalog, native_serial_mac, port_tests, run_suites_noting, sync_port,
+    BOARD_TESTS, Clock, OnBoard, PortSync, Progress, RAM_IMAGE, Session, Sleeper, SuiteFacts,
+    SyncError, UART_BRIDGE, USB_SERIAL_JTAG, catalog, native_serial_mac, onboard, port_tests,
+    run_suites_noting, sync_port,
 };
 use crate::chips::{Chip, ChipCaps};
 use crate::probe::{Probe, ProbeError};
@@ -377,7 +378,7 @@ pub fn port_info(port: &PortDesc, primary: bool) -> Option<PortInfo> {
     })
 }
 
-/// Runs the v0.1 catalog on `board`, port by port in test order (bridge first, ADR-008 §5), and
+/// Runs the catalog on `board`, port by port in test order (bridge first, ADR-008 §5), and
 /// returns the complete report.
 ///
 /// 1. Each port: a native port is first looked for again by USB serial number in `enumerate()`,
@@ -388,7 +389,8 @@ pub fn port_info(port: &PortDesc, primary: bool) -> Option<PortInfo> {
 ///    A port after the first gets up to [`NATIVE_ATTEMPTS`] sessions.
 /// 2. The first port that syncs (and reads the chip) runs [`run_suites`](super::run_suites) on
 ///    the same session, before its hard reset (the revision it reads also goes to
-///    `board.chip.revision`); later ports only sync. That port is the report's `primary`. If no
+///    `board.chip.revision`), and then, if `on_board` allows it, loads the test image into RAM
+///    ([`super::onboard`]); later ports only sync. That port is the report's `primary`. If no
 ///    port syncs, the board suites are SKIP `not run: <first port test> failed` and the
 ///    preferred port (the first) stays `primary`.
 /// 3. [`port_tests`] with every port; the report's hard reset is the last one attempted (it
@@ -407,6 +409,7 @@ pub fn port_info(port: &PortDesc, primary: bool) -> Option<PortInfo> {
 pub fn run_board(
     probe: &mut dyn FnMut(&PortDesc) -> Box<dyn Probe>,
     board: &Board,
+    on_board: &OnBoard,
     clock: &dyn Clock,
     sleeper: &dyn Sleeper,
     enumerate: &mut dyn FnMut() -> Vec<PortDesc>,
@@ -484,6 +487,8 @@ pub fn run_board(
                 suites = Some(board_suites(
                     session.as_mut(),
                     read.caps(),
+                    board.mac(),
+                    on_board,
                     clock,
                     &mut notify,
                 ));
@@ -547,9 +552,10 @@ pub fn run_board(
         let cause = port_test_of(board.primary());
         let reason = format!("not run: {cause} failed");
         BOARD_TESTS
-            .iter()
+            .into_iter()
+            .chain([RAM_IMAGE])
             .map(|id| TestResult {
-                id: *id,
+                id,
                 outcome: Outcome::skip(&reason),
             })
             .collect()
@@ -602,12 +608,14 @@ fn sync_session(
     }
 }
 
-/// The board suites on an open session, in a run of their own: an aborted session stops the
+/// The board suites and then the RAM image on an open session, in a run of their own: an aborted session stops the
 /// suites (`not run`) but never the port tests of the other ports. Also returns the facts the
 /// suites noted for the board (the revision), kept even when the session was aborted later.
 fn board_suites(
     probe: &mut dyn Probe,
-    caps: &ChipCaps,
+    caps: &'static ChipCaps,
+    mac: Mac,
+    on_board: &OnBoard,
     clock: &dyn Clock,
     observer: &mut dyn FnMut(Progress),
 ) -> (Vec<TestResult>, SuiteFacts) {
@@ -616,10 +624,28 @@ fn board_suites(
         mac: None,
         ports: Vec::new(),
     };
-    let mut run = Run::new(env!("CARGO_PKG_VERSION"), board, BOARD_TESTS.to_vec());
-    // An interruption is already recorded in `run` (abort); the caller does the hard reset.
+    let plan = BOARD_TESTS.into_iter().chain([RAM_IMAGE]).collect();
+    let mut run = Run::new(env!("CARGO_PKG_VERSION"), board, plan);
     let mut facts = SuiteFacts::default();
-    let _interrupted = run_suites_noting(probe, caps, clock, &mut run, observer, &mut facts);
+    let suites = run_suites_noting(probe, caps, clock, &mut run, observer, &mut facts);
+    // An interruption is already recorded in `run` (abort), which leaves the load `not run`; the
+    // caller does the hard reset either way.
+    if suites.is_ok() {
+        onboard::run(
+            &mut Session {
+                probe,
+                clock,
+                run: &mut run,
+                observer,
+            },
+            on_board,
+            onboard::Facts {
+                caps,
+                mac,
+                revision: facts.revision,
+            },
+        );
+    }
     (run.complete(HardReset::done()).tests().to_vec(), facts)
 }
 
@@ -716,7 +742,9 @@ mod tests {
 
     use super::*;
     use crate::chips::ChipIdentity;
-    use crate::probe::fake::{FakeProbe, Step};
+    use crate::image::testing::FirmwareDir;
+    use crate::probe::fake::{ConsoleStep, FakeProbe, Step};
+    use crate::probe::protocol::encode;
     use crate::probe::{EmbeddedMem, FlashId, LoadProgress, LoadStats, RamImage, Revision};
     use crate::report::State;
     use crate::transport::UsbIds;
@@ -1239,6 +1267,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1247,7 +1276,7 @@ mod tests {
 
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 0 failed, 11 passed, 0 skipped, 11 total"
+            "Tests: 0 failed, 11 passed, 1 skipped, 12 total"
         );
         assert_eq!(report.exit_code(), 0);
         assert!(report.hard_reset().is_done());
@@ -1311,6 +1340,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1327,7 +1357,7 @@ mod tests {
         assert_eq!(outcome(&report, UART_BRIDGE).state(), State::Pass);
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 10 passed, 0 skipped, 11 total"
+            "Tests: 1 failed, 10 passed, 1 skipped, 12 total"
         );
         assert_eq!(report.exit_code(), 1);
         // Only the bridge was ever opened; the wait stopped at the timeout.
@@ -1358,6 +1388,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1389,6 +1420,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1409,6 +1441,101 @@ mod tests {
     }
 
     /// The C3 of the bench with both cables: CH340K on "COM5", native on "COM6".
+    /// The bench C6 through its bridge, with `steps` as the console of the loaded image.
+    fn run_with_load(probe: FakeProbe, on_board: &OnBoard) -> (Report, Bench) {
+        let board = c6_board();
+        let bench = Bench::new(&[("COM13", probe), ("COM11", fake("esp32c6"))]);
+        let time = FakeTime::default();
+        let report = run_board(
+            &mut bench.factory(),
+            &board,
+            on_board,
+            &time,
+            &time,
+            &mut script(vec![
+                vec![ch343("COM13")],
+                vec![ch343("COM13"), native("COM11", "E8:F6:0A:F7:FF:D4")],
+            ]),
+            &mut |_| {},
+        );
+        (report, bench)
+    }
+
+    #[test]
+    fn ram_image_is_the_last_step_before_the_reset() {
+        let dir = FirmwareDir::new().with_image("build-esp32c6", "esp32c6", 0, 99);
+        let confirmed = OnBoard::Confirmed {
+            firmware_dir: Some(dir.path().to_owned()),
+        };
+        let hello = encode(
+            "hello",
+            &[
+                ("proto", b"1".as_slice()),
+                ("fw", env!("CARGO_PKG_VERSION").as_bytes()),
+                ("target", b"esp32c6"),
+                ("mac", C6_MAC.as_bytes()),
+                ("image", b"full"),
+            ],
+        );
+        let done = encode("done", &[("pass", b"0"), ("fail", b"0"), ("skip", b"0")]);
+        let line = |record: &[u8]| ConsoleStep::Bytes([record, b"\r\n"].concat());
+        let greets = fake("esp32c6").with_console_script([
+            line(&hello),
+            ConsoleStep::AwaitWrite,
+            line(&done),
+        ]);
+        let (report, bench) = run_with_load(greets, &confirmed);
+        assert_eq!(
+            report.summary().to_string(),
+            "Tests: 0 failed, 12 passed, 0 skipped, 12 total"
+        );
+        let steps = bench.steps_on("COM13");
+        let load = steps.iter().position(|step| *step == Step::LoadRam);
+        assert!(load > steps.iter().position(|step| *step == Step::FlashId));
+        assert_eq!(
+            steps[load.unwrap()..],
+            [
+                Step::LoadRam,
+                Step::ConsoleRead,
+                Step::ConsoleWrite,
+                Step::ConsoleRead,
+                Step::HardReset
+            ]
+        );
+        // The other port only syncs: one load per run.
+        assert!(!bench.steps_on("COM11").contains(&Step::LoadRam));
+
+        // A failed load: the board still gets its reset, and the native port its test.
+        let broken = fake("esp32c6").fail_at(Step::LoadRam, ProbeError::Timeout);
+        let (report, bench) = run_with_load(broken, &confirmed);
+        assert_eq!(
+            report.summary().to_string(),
+            "Tests: 1 failed, 11 passed, 0 skipped, 12 total"
+        );
+        assert_eq!(bench.steps_on("COM13").last(), Some(&Step::HardReset));
+        assert!(report.hard_reset().is_done());
+        assert_eq!(report.exit_code(), 1);
+    }
+
+    #[test]
+    fn nothing_is_loaded_without_consent_or_after_a_cut_session() {
+        let (report, bench) = run_with_load(fake("esp32c6"), &OnBoard::NotConfirmed);
+        assert!(bench.calls().iter().all(|(_, step)| *step != Step::LoadRam));
+        assert_eq!(
+            outcome(&report, RAM_IMAGE).reason().map(SafeText::as_str),
+            Some("needs confirmation (TUI) or --yes")
+        );
+        assert_eq!(report.exit_code(), 0);
+
+        let cut = fake("esp32c6").fail_at(Step::FlashId, ProbeError::Timeout);
+        let (report, bench) = run_with_load(cut, &OnBoard::Confirmed { firmware_dir: None });
+        assert!(bench.calls().iter().all(|(_, step)| *step != Step::LoadRam));
+        assert_eq!(
+            outcome(&report, RAM_IMAGE).reason().map(SafeText::as_str),
+            Some("not run: flash/jedec-id failed")
+        );
+    }
+
     fn c3_board() -> Board {
         Board::new(
             mac(C3_MAC),
@@ -1446,6 +1573,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut script(vec![vec![
@@ -1457,7 +1585,7 @@ mod tests {
 
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 10 passed, 0 skipped, 11 total"
+            "Tests: 1 failed, 10 passed, 1 skipped, 12 total"
         );
         assert_eq!(report.exit_code(), 1);
         let bridge = outcome(&report, UART_BRIDGE);
@@ -1543,6 +1671,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1574,6 +1703,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut script(vec![vec![native("COM11", "E8:F6:0A:F7:FF:D4")]]),
@@ -1581,9 +1711,9 @@ mod tests {
         );
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 0 passed, 9 skipped, 10 total"
+            "Tests: 1 failed, 0 passed, 10 skipped, 11 total"
         );
-        for id in BOARD_TESTS {
+        for id in BOARD_TESTS.into_iter().chain([RAM_IMAGE]) {
             assert_eq!(
                 outcome(&report, id).reason().map(SafeText::as_str),
                 Some("not run: port/usb-serial-jtag failed"),
@@ -1612,6 +1742,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut script(vec![vec![
@@ -1622,7 +1753,7 @@ mod tests {
         );
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 2 failed, 0 passed, 9 skipped, 11 total"
+            "Tests: 2 failed, 0 passed, 10 skipped, 12 total"
         );
         for id in BOARD_TESTS {
             assert_eq!(
@@ -1664,6 +1795,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1701,6 +1833,7 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
@@ -1725,7 +1858,7 @@ mod tests {
         );
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 10 passed, 0 skipped, 11 total"
+            "Tests: 1 failed, 10 passed, 1 skipped, 12 total"
         );
         assert!(report.hard_reset().is_done());
         assert!(report.board().ports[1].primary);
@@ -1744,13 +1877,14 @@ mod tests {
         let report = run_board(
             &mut bench.factory(),
             &board,
+            &OnBoard::NotConfirmed,
             &time,
             &time,
             &mut enumerate,
             &mut |_| {},
         );
         assert_eq!(report.board().chip, None);
-        assert_eq!(report.tests().len(), 11);
+        assert_eq!(report.tests().len(), 12);
         assert_eq!(
             outcome(&report, USB_SERIAL_JTAG)
                 .reason()
@@ -1759,7 +1893,7 @@ mod tests {
         );
         assert_eq!(
             report.summary().to_string(),
-            "Tests: 1 failed, 0 passed, 10 skipped, 11 total"
+            "Tests: 1 failed, 0 passed, 11 skipped, 12 total"
         );
     }
 
@@ -1779,6 +1913,7 @@ mod tests {
             run_board(
                 &mut bench.factory(),
                 &s3(),
+                &OnBoard::NotConfirmed,
                 &time,
                 &time,
                 &mut script(vec![vec![ch343("COM12")]]),

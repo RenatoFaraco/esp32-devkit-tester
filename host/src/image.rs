@@ -106,6 +106,54 @@ pub fn parse_sdkconfig(text: &str) -> Option<(String, RevisionRange)> {
     (revisions.min_full <= revisions.max_full).then_some((target, revisions))
 }
 
+/// Bytes of `elf` that a RAM load sends: the sections with contents and an address, the same
+/// ones espflash picks (`PROGBITS` or `INIT_ARRAY`, allocated, not empty). `None` when this is
+/// not a little-endian ELF32, is cut short, or has nothing to load. Every offset is
+/// bounds-checked: the file is data from the user's disk.
+pub fn ram_bytes(elf: &[u8]) -> Option<u64> {
+    const PROGBITS: u32 = 1;
+    const INIT_ARRAY: u32 = 14;
+    /// Size of an ELF32 section header.
+    const SECTION_HEADER: usize = 40;
+
+    let word = |at: usize| -> Option<u32> {
+        let bytes = elf.get(at..at.checked_add(4)?)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
+    };
+    let half = |at: usize| -> Option<u16> {
+        let bytes = elf.get(at..at.checked_add(2)?)?;
+        Some(u16::from_le_bytes(bytes.try_into().ok()?))
+    };
+    // Magic, 32-bit class, little endian.
+    if !elf.starts_with(b"\x7fELF\x01\x01") {
+        return None;
+    }
+    let table = usize::try_from(word(0x20)?).ok()?;
+    let entry_size = usize::from(half(0x2E)?);
+    if entry_size < SECTION_HEADER {
+        return None;
+    }
+    let mut total: u64 = 0;
+    for index in 0..usize::from(half(0x30)?) {
+        let header = table.checked_add(index.checked_mul(entry_size)?)?;
+        elf.get(header..header.checked_add(SECTION_HEADER)?)?;
+        let field = |at: usize| word(header.checked_add(at)?);
+        let (kind, flags, addr) = (field(4)?, field(8)?, field(12)?);
+        let (offset, size) = (field(16)?, field(20)?);
+        let loaded = matches!(kind, PROGBITS | INIT_ARRAY)
+            && flags != 0
+            && addr != 0
+            && offset != 0
+            && size != 0;
+        if loaded {
+            let start = usize::try_from(offset).ok()?;
+            elf.get(start..start.checked_add(usize::try_from(size).ok()?)?)?;
+            total = total.checked_add(u64::from(size))?;
+        }
+    }
+    (total > 0).then_some(total)
+}
+
 /// Why no image was chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageError {
@@ -166,6 +214,91 @@ pub fn select(
     }
 }
 
+/// Firmware folders made on the fly, for the tests of whoever loads an image.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A minimal ELF32: 16 bytes of code and 8 of data to load, plus a `.bss` and a debug
+    /// section that a RAM load leaves out.
+    pub(crate) fn elf() -> Vec<u8> {
+        const HEADER: u32 = 52;
+        // type, flags, addr, offset, size
+        let sections: [[u32; 5]; 5] = [
+            [0, 0, 0, 0, 0],
+            [1, 6, 0x4080_0000, HEADER, 16],
+            [1, 3, 0x4081_0000, HEADER + 16, 8],
+            [8, 3, 0x4082_0000, HEADER + 24, 4096],
+            [1, 0, 0, HEADER, 24],
+        ];
+        let mut elf = b"\x7fELF\x01\x01\x01".to_vec();
+        elf.resize(0x20, 0);
+        elf.extend_from_slice(&(HEADER + 24).to_le_bytes());
+        elf.resize(0x2E, 0);
+        elf.extend_from_slice(&40u16.to_le_bytes());
+        elf.extend_from_slice(&5u16.to_le_bytes());
+        elf.resize(52 + 24, 0xA5);
+        for [kind, flags, addr, offset, size] in sections {
+            for field in [0, kind, flags, addr, offset, size, 0, 0, 0, 0] {
+                elf.extend_from_slice(&field.to_le_bytes());
+            }
+        }
+        elf
+    }
+
+    /// A folder like `firmware/`, removed when dropped.
+    pub(crate) struct FirmwareDir(PathBuf);
+
+    impl FirmwareDir {
+        /// An empty folder.
+        pub(crate) fn new() -> FirmwareDir {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "dkt-firmware-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            ));
+            fs::create_dir_all(&dir).unwrap();
+            FirmwareDir(dir)
+        }
+
+        pub(crate) fn path(&self) -> &Path {
+            &self.0
+        }
+
+        /// Adds the build folder `label` with [`elf`], built for `target` and these revisions.
+        pub(crate) fn with_image(self, label: &str, target: &str, min: u32, max: u32) -> Self {
+            self.with_file(label, target, min, max, &elf())
+        }
+
+        /// [`with_image`](Self::with_image) with these bytes as the ELF.
+        pub(crate) fn with_file(
+            self,
+            label: &str,
+            target: &str,
+            min: u32,
+            max: u32,
+            bytes: &[u8],
+        ) -> Self {
+            let build = self.0.join(label);
+            fs::create_dir_all(build.join("config")).unwrap();
+            fs::write(build.join(ELF_NAME), bytes).unwrap();
+            let sdkconfig = format!(
+                r#"{{"IDF_TARGET": "{target}", "ESP_REV_MIN_FULL": {min}, "ESP_REV_MAX_FULL": {max}}}"#
+            );
+            fs::write(build.join("config").join("sdkconfig.json"), sdkconfig).unwrap();
+            self
+        }
+    }
+
+    impl Drop for FirmwareDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +336,27 @@ mod tests {
             .load_ram(&image, 460_800, &mut |_| {})
             .map_err(|e| e.to_string())?;
         Ok(chosen.label.clone())
+    }
+
+    #[test]
+    fn ram_bytes_counts_only_what_is_loaded() {
+        assert_eq!(ram_bytes(&testing::elf()), Some(24));
+    }
+
+    #[test]
+    fn ram_bytes_survives_any_damaged_file() {
+        let elf = testing::elf();
+        // Every cut loses part of the section table, which comes last.
+        for len in 0..elf.len() {
+            assert_eq!(ram_bytes(&elf[..len]), None, "{len}");
+        }
+        for at in 0..elf.len() {
+            for value in [0x00, 0x7F, 0xFF] {
+                let mut bad = elf.clone();
+                bad[at] = value;
+                let _ = ram_bytes(&bad);
+            }
+        }
     }
 
     #[test]

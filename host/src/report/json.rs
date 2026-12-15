@@ -391,9 +391,15 @@ fn intern(name: &str) -> Result<&'static str, String> {
 }
 
 fn suite_of(name: &str) -> Option<Suite> {
-    [Suite::Port, Suite::Rom, Suite::Efuse, Suite::Flash]
-        .into_iter()
-        .find(|suite| suite.as_str() == name)
+    [
+        Suite::Port,
+        Suite::Rom,
+        Suite::Efuse,
+        Suite::Flash,
+        Suite::Load,
+    ]
+    .into_iter()
+    .find(|suite| suite.as_str() == name)
 }
 
 /// A reason a `fail`/`skip` (or a hard reset that did not happen) must carry: present and not

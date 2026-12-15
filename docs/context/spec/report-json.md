@@ -96,7 +96,7 @@ antigos; ver §6.)
 
 | Campo | Tipo | Obrigatório | Descrição |
 |-------|------|-------------|-----------|
-| `suite` | string | sim | Suíte. Na v0.1: `"port"`, `"rom"`, `"efuse"`, `"flash"`. Regex `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. Enum aberto: versões futuras somam suítes (§6). |
+| `suite` | string | sim | Suíte. Na v0.1: `"port"`, `"rom"`, `"efuse"`, `"flash"`; a v0.2 soma `"load"` (e, nas próximas issues, `"mem"`, `"cpu"`, `"clock"`). Regex `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. Enum aberto: versões futuras somam suítes (§6). |
 | `name` | string | sim | Nome do teste, mesma regex. O par `suite/name` é único no documento e é o identificador estável do teste (catálogo em §4). |
 | `state` | string | sim | `"pass"`, `"fail"` ou `"skip"`. **Enum fechado** (ADR-010 §1). |
 | `reason` | string \| `null` | sim | Motivo. **Obrigatório (não vazio) em `fail` e `skip`**; `null` em `pass`. Texto do host, em inglês. Teste não executado por falha anterior: exatamente `not run: <suite>/<name> failed` (ex.: `"not run: flash/jedec-id failed"`). |
@@ -105,7 +105,7 @@ antigos; ver §6.)
 | `read` | string \| `null` | sim | Valor lido da placa, mesma notação de `expected`; `null` se não chegou a ler (`skip`, ou `fail` antes da leitura). Pode conter texto da placa: sanitizado (§5). |
 | `finding` | objeto \| `null` | sim | Achado: divergência entre a tabela de capacidades e o lido (ADR-010 §2). `null` quando não há. Um teste compara no máximo **um** campo da tabela, então tem no máximo um achado. |
 
-Ordem do array: suítes na ordem fixa `port`, `rom`, `efuse`, `flash` (e as que vierem depois,
+Ordem do array: suítes na ordem fixa `port`, `rom`, `efuse`, `flash`, `load` (e as que vierem depois,
 no fim); dentro da suíte, a ordem do catálogo (§4). Não é necessariamente a ordem temporal.
 
 ### 3.4 `tests[].finding`
@@ -263,9 +263,10 @@ Placa só com a porta `303A:1001` ligada: não há `port/uart-bridge` (D7).
     { "suite": "efuse", "name": "psram", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none in package", "finding": null },
     { "suite": "efuse", "name": "embedded-flash", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none", "finding": null },
     { "suite": "flash", "name": "jedec-id", "state": "pass", "reason": null, "duration_ms": 31, "expected": null, "read": "0x684018", "finding": null },
-    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "16 MB", "finding": null }
+    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "16 MB", "finding": null },
+    { "suite": "load", "name": "ram-image", "state": "skip", "reason": "needs confirmation (TUI) or --yes", "duration_ms": 0, "expected": null, "read": null, "finding": null }
   ],
-  "summary": { "passed": 10, "failed": 0, "skipped": 0, "total": 10 },
+  "summary": { "passed": 10, "failed": 0, "skipped": 1, "total": 11 },
   "hard_reset": { "done": true, "reason": null }
 }
 ```
@@ -303,9 +304,10 @@ O ESP32 não tem USB-Serial/JTAG (tabela: `usb_serial_jtag = no`): SKIP com moti
     { "suite": "efuse", "name": "psram", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none in package", "finding": null },
     { "suite": "efuse", "name": "embedded-flash", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none", "finding": null },
     { "suite": "flash", "name": "jedec-id", "state": "pass", "reason": null, "duration_ms": 38, "expected": null, "read": "0x5E4016", "finding": null },
-    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "4 MB", "finding": null }
+    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "4 MB", "finding": null },
+    { "suite": "load", "name": "ram-image", "state": "skip", "reason": "needs confirmation (TUI) or --yes", "duration_ms": 0, "expected": null, "read": null, "finding": null }
   ],
-  "summary": { "passed": 10, "failed": 0, "skipped": 1, "total": 11 },
+  "summary": { "passed": 10, "failed": 0, "skipped": 2, "total": 12 },
   "hard_reset": { "done": true, "reason": null }
 }
 ```
@@ -344,9 +346,10 @@ A porta nativa da S3 não estava ligada (SKIP, D7). O hard reset não foi possí
     { "suite": "efuse", "name": "psram", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "8 MB in package (AP_3v3)", "finding": null },
     { "suite": "efuse", "name": "embedded-flash", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none", "finding": null },
     { "suite": "flash", "name": "jedec-id", "state": "fail", "reason": "port disconnected during the flash ID read", "duration_ms": 212, "expected": null, "read": null, "finding": null },
-    { "suite": "flash", "name": "size", "state": "skip", "reason": "not run: flash/jedec-id failed", "duration_ms": 0, "expected": null, "read": null, "finding": null }
+    { "suite": "flash", "name": "size", "state": "skip", "reason": "not run: flash/jedec-id failed", "duration_ms": 0, "expected": null, "read": null, "finding": null },
+    { "suite": "load", "name": "ram-image", "state": "skip", "reason": "not run: flash/jedec-id failed", "duration_ms": 0, "expected": null, "read": null, "finding": null }
   ],
-  "summary": { "passed": 8, "failed": 1, "skipped": 2, "total": 11 },
+  "summary": { "passed": 8, "failed": 1, "skipped": 3, "total": 12 },
   "hard_reset": { "done": false, "reason": "port disconnected" }
 }
 ```
@@ -387,9 +390,10 @@ divergência real, ela substitui este exemplo.
     { "suite": "efuse", "name": "psram", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none in package", "finding": null },
     { "suite": "efuse", "name": "embedded-flash", "state": "pass", "reason": null, "duration_ms": 5, "expected": null, "read": "none", "finding": null },
     { "suite": "flash", "name": "jedec-id", "state": "pass", "reason": null, "duration_ms": 38, "expected": null, "read": "0x5E4016", "finding": null },
-    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "4 MB", "finding": null }
+    { "suite": "flash", "name": "size", "state": "pass", "reason": null, "duration_ms": 0, "expected": null, "read": "4 MB", "finding": null },
+    { "suite": "load", "name": "ram-image", "state": "skip", "reason": "needs confirmation (TUI) or --yes", "duration_ms": 0, "expected": null, "read": null, "finding": null }
   ],
-  "summary": { "passed": 10, "failed": 0, "skipped": 1, "total": 11 },
+  "summary": { "passed": 10, "failed": 0, "skipped": 2, "total": 12 },
   "hard_reset": { "done": true, "reason": null }
 }
 ```
