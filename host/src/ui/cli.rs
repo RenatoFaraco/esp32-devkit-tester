@@ -170,6 +170,7 @@ impl RunOptions {
         if self.yes {
             OnBoard::Confirmed {
                 firmware_dir: self.firmware_dir.clone(),
+                flash_write: true,
             }
         } else {
             OnBoard::NotConfirmed

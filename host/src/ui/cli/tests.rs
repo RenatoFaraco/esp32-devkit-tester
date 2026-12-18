@@ -221,7 +221,8 @@ fn yes_and_firmware_dir_are_for_runs_without_the_tui() {
     assert_eq!(
         confirmed.on_board(),
         OnBoard::Confirmed {
-            firmware_dir: folder("C:\\my fw")
+            firmware_dir: folder("C:\\my fw"),
+            flash_write: true,
         }
     );
 

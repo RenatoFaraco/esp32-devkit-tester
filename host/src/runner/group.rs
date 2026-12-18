@@ -489,6 +489,7 @@ pub fn run_board(
                     session.as_mut(),
                     read.caps(),
                     board.mac(),
+                    classify(&current) == PortClass::Native,
                     on_board,
                     clock,
                     &mut notify,
@@ -615,6 +616,7 @@ fn board_suites(
     probe: &mut dyn Probe,
     caps: &'static ChipCaps,
     mac: Mac,
+    native: bool,
     on_board: &OnBoard,
     clock: &dyn Clock,
     observer: &mut dyn FnMut(Progress),
@@ -645,6 +647,7 @@ fn board_suites(
                 revision: facts.revision,
                 psram: facts.psram.clone(),
                 flash_id: facts.flash_id,
+                native,
             },
             &firmware::plan(FIRMWARE_SUITES),
         );
@@ -1470,6 +1473,7 @@ mod tests {
         let dir = FirmwareDir::new().with_image("build-esp32c6", "esp32c6", 0, 99);
         let confirmed = OnBoard::Confirmed {
             firmware_dir: Some(dir.path().to_owned()),
+            flash_write: true,
         };
         let hello = encode(
             "hello",
@@ -1532,7 +1536,13 @@ mod tests {
         assert_eq!(report.exit_code(), 0);
 
         let cut = fake("esp32c6").fail_at(Step::FlashId, ProbeError::Timeout);
-        let (report, bench) = run_with_load(cut, &OnBoard::Confirmed { firmware_dir: None });
+        let (report, bench) = run_with_load(
+            cut,
+            &OnBoard::Confirmed {
+                firmware_dir: None,
+                flash_write: true,
+            },
+        );
         assert!(bench.calls().iter().all(|(_, step)| *step != Step::LoadRam));
         assert_eq!(
             outcome(&report, RAM_IMAGE).reason().map(SafeText::as_str),

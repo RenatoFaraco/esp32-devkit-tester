@@ -519,6 +519,7 @@ impl App {
                     self.board_scroll = ScrollState::top();
                 }
             }
+            Event::Loading(_) | Event::AwaitingFirmware => {}
             Event::RunCancelled(_) => {
                 if matches!(self.screen, Screen::Running(_)) {
                     self.screen = Screen::List;

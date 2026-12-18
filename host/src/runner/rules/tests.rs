@@ -15,6 +15,7 @@ fn facts(target: &str) -> Facts<'static> {
         flash_id: None,
         rom_md5: None,
         pure_image: false,
+        no_sector: None,
     }
 }
 
@@ -431,4 +432,25 @@ fn board_text_cannot_reach_the_terminal_raw() {
     );
     let shown = format!("{:?} {:?}", outcome.reason(), outcome.read());
     assert!(!shown.contains('\u{1b}'), "{shown}");
+}
+
+#[test]
+fn the_host_says_why_no_sector_was_given() {
+    let mut facts = facts("esp32c6");
+    let skipped = board(State::Skip, None, Some("no sector"));
+    assert_eq!(
+        judge(BLANK_SECTOR_WRITE, skipped.clone(), &facts)
+            .reason()
+            .map(SafeText::as_str),
+        Some("no sector")
+    );
+    facts.no_sector = Some(crate::runner::onboard::FLASH_WRITE_OFF);
+    let outcome = judge(BLANK_SECTOR_WRITE, skipped, &facts);
+    assert_eq!(
+        (outcome.state(), outcome.reason().map(SafeText::as_str)),
+        (
+            Verdict::Skip,
+            Some("flash writes not allowed (--no-flash-write)")
+        )
+    );
 }

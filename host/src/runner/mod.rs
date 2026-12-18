@@ -91,6 +91,21 @@ pub enum Progress {
         /// The port as it was enumerated before the reset.
         port: PortDesc,
     },
+    /// The test image is going to RAM (`load/ram-image` in flight).
+    Loading(Loading),
+    /// The image is in RAM and running; the runner waits for its `hello`.
+    AwaitingFirmware,
+}
+
+/// How far the RAM load is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Loading {
+    /// Bytes sent so far (they start over from 0 if the load is retried at 115 200).
+    pub sent: u64,
+    /// Bytes the image puts in RAM.
+    pub total: u64,
+    /// Speed on the wire of a USB-UART bridge; `None` on the native USB port (no baud there).
+    pub baud: Option<u32>,
 }
 
 /// Why a port of the board gave no MAC.
