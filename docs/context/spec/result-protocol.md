@@ -192,8 +192,9 @@ em cada chip e pode reduzir `R`; o valor fica nesta tabela.
 - Ordem das suítes no `tests[]`: `port`, `rom`, `efuse`, `flash`, `load`, `mem`, `cpu`, `clock`.
   Na `flash`, os quatro novos vêm depois de `jedec-id` e `size`, na ordem da tabela acima.
 - `duration_ms` = `ms` do firmware nos testes `fw`; duração medida pelo host nos testes `host`.
-- `expected` = o lado da regra do host, já formatado (`"8 MB"`, `"0x684018"`, `"160 MHz"`,
-  `"2 cores"`); `null` quando não há regra.
+- `expected` = o lado da regra do host, já formatado (`"8 MB"`, `"0x684018"`, `"160 MHz"`;
+  `"2"` em `cpu/cores`, na notação do campo `cores` da tabela, como os achados da v0.1); `null`
+  quando não há regra.
 - `read` = o `read` do fio, formatado pelo host para leitura humana (`"8 MB"`, `"159.99 MHz"`,
   `"31.5 C"`, `"320 KiB of 352 KiB internal heap"`). O valor cru não vai para o JSON.
 - `reason` em `fail`/`skip` vindos do firmware = o `msg` dele, sanitizado como texto da placa (128
