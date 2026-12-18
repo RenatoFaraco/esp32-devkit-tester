@@ -77,8 +77,11 @@ plugged in and says what was missing (section 5).
 ### 1.4 Open it
 
 ```powershell
-& $t
+& $t --firmware-dir firmware
 ```
+
+`--firmware-dir` says where the test firmware builds are (`firmware/build-<chip>`, at the root of
+the repository; or the `DKT_FIRMWARE_DIR` variable). Without it, the tester only talks to the ROM.
 
 The first screen lists what is connected. It refreshes by itself when you plug or unplug a
 board, without opening any port.
@@ -98,13 +101,35 @@ board, without opening any port.
   - **`native`** is the chip's own USB;
   - **`primary`** is the port the suites run through: the bridge, when there is one and it
     answers; otherwise the next port that answers.
-- `↑↓` picks the board and `enter` tests it.
+- `↑↓` picks the board and `enter` asks your consent to test it (2.2).
 
 With two boards plugged in, both show up and you pick which one to test:
 
 ![two boards](manual/img/two_boards_list.svg)
 
-### 2.2 Identifying bridges
+### 2.2 Allowing the test
+
+![allowing the test](manual/img/c6_both_consent.svg)
+
+Before it opens any port, the tester says what it will do on the board and asks how far it may
+go:
+- **`enter` ROM + RAM:** the ROM tests, then the test firmware, loaded **into RAM only**. Nothing
+  goes to flash, and the final reset takes the board back to its own firmware.
+- **`n` ROM only:** the ROM tests only, as in v0.1. `load/ram-image` is a SKIP
+  `needs confirmation (TUI) or --yes`.
+- **`Esc`:** back to the list, nothing touched.
+
+The steps listed are those of this run. Once a firmware test writes one blank flash sector (from
+#86 on), the screen gains that step and the `r` RAM only key. Without a firmware folder, the
+`Test firmware` line turns yellow and only `n` is offered. The consent is for this run and this
+board only: it is never stored.
+
+If a bridge nobody identified yet is connected, the same screen includes the step that
+identifies it (2.3). Once that is done, the test starts by itself on the board you chose. If the
+identification turns up more than one board, the screen goes back to the list for you to pick
+one. `s` leaves the bridges out.
+
+### 2.3 Identifying bridges
 
 ![identify bridges](manual/img/c6_both_confirm.svg)
 
@@ -115,12 +140,13 @@ belongs to, the tester has to:
 2. read the MAC;
 3. reset it back to the board's firmware.
 
-That's why it **asks first**. `y` identifies and `n` skips: the bridge is left out and not
+That's why it **asks first**: on the consent screen (2.2), or in this box, which the `i` key opens
+and which only identifies. `y` identifies and `n` skips: the bridge is left out and not
 touched. Meanwhile, the board known only through its native port shows as
 `ESP32-??  unknown chip`. After identification, the bridge joins the right board's tree
 (image 2.1).
 
-### 2.3 Running
+### 2.4 Running
 
 ![running](manual/img/c6_both_running.svg)
 
@@ -128,10 +154,13 @@ touched. Meanwhile, the board known only through its native port shows as
 - **`waiting for COM11 to come back…`**: resetting the chip through the bridge makes the native
   USB disappear and come back (section 5). The tester waits for it by serial number, then tests
   it.
+- During the load, the `ram-image` row shows a bar with the KiB sent, the speed (the bridge's
+  baud, or `native USB`) and the seconds; then `waiting for the test firmware…` until the firmware
+  answers.
 - `q` cancels: the board still gets its reset back to its firmware and the screen returns to the
   list.
 
-### 2.4 Report
+### 2.5 Report
 
 ![report](manual/img/c6_both_report.svg)
 
@@ -155,7 +184,7 @@ The suites:
   final reset and is running its firmware again.
 - `↑↓`, `PgUp/PgDn` and `Home/End` scroll when the report doesn't fit.
 
-### 2.5 Board sheet (Board tab)
+### 2.6 Board sheet (Board tab)
 
 ![board sheet](manual/img/c6_both_board.svg)
 
@@ -337,21 +366,24 @@ Three hardware facts explain what you see on screen:
 
 ## 6. Guarantees: the board leaves as it came
 
-v0.1 **only reads**. The tester talks to the **mask-ROM bootloader** of the chip. It comes from
-the factory, cannot be erased and answers even with an empty flash.
+Without your consent, the tester **only reads**. It talks to the **mask-ROM bootloader** of the
+chip, which comes from the factory, cannot be erased and answers even with an empty flash. With it
+(`enter` on screen 2.2, or `--yes`), it also loads the test firmware **into RAM**, through that
+same ROM; the final reset clears it.
 
 | The tester does | Why | Stays on the board? |
 |---|---|---|
 | Toggles DTR/RTS (EN and GPIO0/GPIO9) | enter the bootloader and leave it | no |
 | Reads registers, eFuses, flash ID | the tests | no |
 | Writes SPI controller registers and flash parameters in ROM RAM | read the JEDEC ID | no: the final reset clears them |
-| **Never:** writes flash, burns eFuses, loads code into RAM, changes baud | — | — |
+| Loads the test firmware into RAM, at 460 800 baud over a bridge (only with your consent) | the on-board tests | no: the final reset clears RAM |
+| **Never:** writes flash, burns eFuses | — | — |
 
 - **At the end**, every session ends with a hard reset. The board runs the firmware it had again,
   and the report confirms it with `✓ board back to its app`.
 - **The "never" is enforced in code:** a test (`host/tests/rom_operations.rs`) fails the build if
   anyone calls an espflash write function.
-- **Details:** ADR-003 and ADR-009.
+- **Details:** ADR-003, ADR-009 and ADR-012.
 
 ---
 
@@ -377,7 +409,8 @@ the factory, cannot be erased and answers even with an empty flash.
 
 | Screen | Keys |
 |---|---|
-| List | `↑↓` pick · `enter` test · `i` identify bridges · `q`/`Esc` quit |
+| List | `↑↓` pick · `enter` allow and test · `i` identify bridges · `q`/`Esc` quit |
+| Allow | `enter` ROM + RAM · `n` ROM only · `s` skip the bridges · `Esc` back · `Ctrl+C` quit |
 | Identify | `y` identify · `n` skip |
 | Running | `↑↓ PgUp PgDn Home End` scroll · `q`/`Esc`/`Ctrl+C` cancel |
 | Result | `tab` Report/Board · `↑↓ PgUp PgDn Home End` scroll · `enter` back · `q` quit |
@@ -386,12 +419,13 @@ the factory, cannot be erased and answers even with an empty flash.
 
 | Option | Does |
 |---|---|
-| (none) | opens the TUI |
+| (none) | opens the TUI; takes `--firmware-dir` |
 | `--no-tui` | text report on stdout, progress on stderr |
 | `--json` | JSON report (spec `report-json.md`); implies `--no-tui` |
 | `--port X` | tests only port X (name, serial number or MAC); needs `--no-tui` or `--json` |
 | `--yes` | allows loading the test firmware into the board's RAM (nothing goes to flash); without it, `load/ram-image` is a SKIP. Needs `--no-tui` or `--json` |
-| `--firmware-dir DIR` | folder with the test firmware builds (`build-<chip>`); default: the `DKT_FIRMWARE_DIR` variable |
+| `--no-flash-write` | with `--yes`: RAM only, the flash is left untouched (the test of one blank sector is a SKIP) |
+| `--firmware-dir DIR` | folder with the test firmware builds (`build-<chip>`); default: the `DKT_FIRMWARE_DIR` variable. Also for the TUI |
 | `--help`, `--version` | help and version |
 
 **Exit codes:** `0` ok · `1` some FAIL · `2` did not test (empty stdout).

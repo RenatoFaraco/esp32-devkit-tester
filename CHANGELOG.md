@@ -21,9 +21,16 @@ Each version has a product requirements document (in Portuguese) in
 ### Added
 - `load/ram-image` (#81): the tester loads its test firmware into the board's RAM through the ROM,
   checks who answers (version, chip, MAC) and resets the board back to its app. Nothing is written
-  to flash. It runs only with the new `--yes`, together with `--no-tui` or `--json`; otherwise, and
-  always in the TUI for now, it is a SKIP. Every report has one more test.
-- `--firmware-dir DIR`, or the `DKT_FIRMWARE_DIR` variable: the folder with the test firmware builds.
+  to flash. It runs only with the new `--yes`, together with `--no-tui` or `--json`, or when chosen
+  on the TUI's consent screen; otherwise it is a SKIP. Every report has one more test.
+- Consent screen in the TUI (#83): before any port is opened, what the run will do on the board,
+  with `enter` ROM + RAM, `n` ROM only and `Esc` back. It also asks about the bridges nobody
+  identified yet, so one key both identifies and tests.
+- `--no-flash-write` (#83): with `--yes`, RAM only; the flash is left untouched.
+- Load progress (#83): a bar with the KiB sent, the speed and the seconds, in the TUI and, when
+  stderr is a terminal, on one line of stderr in `--no-tui`.
+- `--firmware-dir DIR`, or the `DKT_FIRMWARE_DIR` variable: the folder with the test firmware builds
+  (the TUI takes it too).
 - `--json`: new suites `load`, `mem`, `cpu` and `clock` (additive, `schema_version` is still 1).
 - The host's rules for the test firmware's results (#82): PSRAM against the eFuse, cores against
   the chip, CPU clock within 1 %, the board's clock against the PC's within 2 %, temperature
