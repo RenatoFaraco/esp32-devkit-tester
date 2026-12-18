@@ -38,6 +38,7 @@
 pub mod firmware;
 pub mod group;
 pub mod onboard;
+mod rules;
 pub mod session;
 pub mod watch;
 pub mod worker;
@@ -52,7 +53,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::chips::{ChipCaps, mhz_text};
-use crate::probe::{EmbeddedMem, Probe, ProbeError, Revision};
+use crate::probe::{EmbeddedMem, FlashId, Probe, ProbeError, Revision};
 use crate::report::{Outcome, Run, SafeText, State, Suite, TestId, TestResult};
 use crate::transport::{Mac, PortClass, PortDesc, classify};
 
@@ -439,10 +440,15 @@ pub fn run_suites(
 
 /// Facts read by the board suites that the report keeps outside the test results too
 /// (`board.chip.revision`, spec §3.2). Noted while the suites run, so nothing is read twice.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SuiteFacts {
     /// The silicon revision, when `rom/revision` read it.
     pub(crate) revision: Option<Revision>,
+    /// `efuse/psram`, when it was read (`Some(None)`: none in the package); the firmware's
+    /// `mem/psram-size` is judged against it.
+    pub(crate) psram: Option<Option<EmbeddedMem>>,
+    /// `flash/jedec-id`, when it was read; `flash/jedec-from-app` is judged against it.
+    pub(crate) flash_id: Option<FlashId>,
 }
 
 /// [`run_suites`], noting in `facts` what the report also needs outside the tests.
@@ -512,13 +518,14 @@ pub(crate) fn run_suites_noting(
     if let Some((psram, ms)) =
         session.read(PSRAM, "PSRAM eFuse read", |probe| probe.embedded_psram())?
     {
-        let read = match psram {
+        let read = match &psram {
             None => SafeText::from_host("none in package"),
             Some(mem) => {
-                SafeText::from_board(&format!("{} in package{}", size_of(&mem), vendor_of(&mem)))
+                SafeText::from_board(&format!("{} in package{}", size_of(mem), vendor_of(mem)))
             }
         };
         session.record(PSRAM, Outcome::pass(ms, None, Some(read)));
+        facts.psram = Some(psram);
     }
 
     if let Some((flash, ms)) =
@@ -541,6 +548,7 @@ pub(crate) fn run_suites_noting(
         } else {
             session.record(JEDEC_ID, Outcome::pass(ms, None, read));
             flash_id = Some(id);
+            facts.flash_id = Some(id);
         }
     }
 
@@ -675,6 +683,13 @@ impl Session<'_> {
             (self.observer)(Progress::Started(id));
         }
         started.is_ok()
+    }
+
+    /// Announces that the board started `id` without marking it in flight: the board session
+    /// holds each result until its suite's `end` (duplicates, spec §7), so the next test starts
+    /// before the last one is recorded.
+    fn announce(&mut self, id: TestId) {
+        (self.observer)(Progress::Started(id));
     }
 
     /// Records the outcome of `id`; a refusal is a runner bug (debug assertion).

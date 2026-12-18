@@ -24,7 +24,7 @@
 
 use std::collections::VecDeque;
 
-use crate::probe::protocol::{Counts, Item, Message, State};
+use crate::probe::protocol::{Counts, Image, Item, Message, State};
 use crate::report::{SafeText, TestId};
 use crate::transport::Mac;
 
@@ -77,6 +77,9 @@ pub enum Ended {
         read: Option<SafeText>,
         /// Why, sanitized.
         msg: Option<SafeText>,
+        /// What the PC's clock measured from receiving the test's `start` to receiving its
+        /// `test`; `None` without a `start` (a `skip` needs none, spec §10).
+        host_ms: Option<u64>,
     },
     /// The host failed it (timeout, reset, no valid result...).
     Failed {
@@ -101,6 +104,8 @@ pub enum Action {
     Loaded {
         /// Firmware version of the `hello`.
         fw: String,
+        /// Which RAM image it is (`image=` of the `hello`).
+        image: Image,
     },
     /// `load/ram-image` failed; the session is over.
     LoadFailed {
@@ -115,9 +120,17 @@ pub enum Action {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Phase {
-    Hello { deadline: u64 },
-    Run { deadline: u64, fw: String },
-    Suites { deadline: u64 },
+    Hello {
+        deadline: u64,
+    },
+    Run {
+        deadline: u64,
+        fw: String,
+        image: Image,
+    },
+    Suites {
+        deadline: u64,
+    },
     Over,
 }
 
@@ -356,6 +369,7 @@ impl BoardSession {
                     fw,
                     target,
                     mac,
+                    image,
                     ..
                 },
             ) => {
@@ -365,6 +379,7 @@ impl BoardSession {
                     self.phase = Phase::Run {
                         deadline: now.saturating_add(RUN_TIMEOUT_MS),
                         fw: fw.clone(),
+                        image: image.clone(),
                     };
                     out.push(Action::SendRun);
                 }
@@ -372,8 +387,11 @@ impl BoardSession {
             (Phase::Hello { .. }, _) => self.note("[record before the hello ignored]"),
             // The first `run` may have been lost: one per hello, under the same deadline.
             (Phase::Run { .. }, Message::Hello { .. }) => out.push(Action::SendRun),
-            (Phase::Run { fw, .. }, Message::Begin { .. } | Message::Done { .. }) => {
-                out.push(Action::Loaded { fw: fw.clone() });
+            (Phase::Run { fw, image, .. }, Message::Begin { .. } | Message::Done { .. }) => {
+                out.push(Action::Loaded {
+                    fw: fw.clone(),
+                    image: image.clone(),
+                });
                 let planned = self.entries.iter().fold(DONE_MARGIN_MS, |sum, entry| {
                     sum.saturating_add(entry.planned.timeout_ms)
                 });
@@ -444,9 +462,16 @@ impl BoardSession {
                     State::Skip => &mut self.received.skip,
                 };
                 *count = count.saturating_add(1);
+                let host_ms = match self.in_flight {
+                    InFlight::Known(index, start) if self.find(&suite, &name) == Some(index) => {
+                        Some(now.saturating_sub(start))
+                    }
+                    _ => None,
+                };
                 let ended = Ended::Board {
                     state,
                     ms,
+                    host_ms,
                     read: read.map(|text| SafeText::from_board(&text.lossy())),
                     msg: msg.map(|text| SafeText::from_board(&text.lossy())),
                 };

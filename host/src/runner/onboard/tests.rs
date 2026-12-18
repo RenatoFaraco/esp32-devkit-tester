@@ -10,7 +10,9 @@ use crate::image::testing::FirmwareDir;
 use crate::probe::fake::{ConsoleStep, FakeProbe, Step};
 use crate::probe::protocol::{Item, encode};
 use crate::probe::{Probe, ProbeError};
-use crate::report::{BoardInfo, HardReset, Run, State};
+use crate::report::Suite;
+use crate::report::{BoardInfo, HardReset, Report, Run, State, TestResult};
+use crate::runner::firmware::{self, FIRMWARE_TESTS};
 use crate::runner::{Clock, Progress};
 use crate::transport::PortDesc;
 
@@ -70,6 +72,17 @@ fn run_on(
     options: &OnBoard,
     revision: Option<Revision>,
 ) -> (Outcome, FakeProbe, Vec<Progress>) {
+    let (report, probe, progress) = run_plan(probe, options, revision, &[]);
+    (report.tests()[0].outcome.clone(), probe, progress)
+}
+
+/// [`run_on`] with the firmware's tests of `plan` after the load: the whole report.
+fn run_plan(
+    probe: FakeProbe,
+    options: &OnBoard,
+    revision: Option<Revision>,
+    plan: &[Planned],
+) -> (Report, FakeProbe, Vec<Progress>) {
     let time = Arc::new(AtomicU64::new(0));
     let mut probe = probe.with_time(Arc::clone(&time));
     let port = PortDesc {
@@ -78,12 +91,20 @@ fn run_on(
     };
     probe.connect(&port).unwrap();
     let caps = probe.chip().unwrap().caps();
+    // The ROM's JEDEC ID, read only when a firmware test needs it: the probe's call log stays
+    // the one of the load alone.
+    let flash_id = if plan.is_empty() {
+        None
+    } else {
+        probe.flash_id().ok()
+    };
     let board = BoardInfo {
         chip: None,
         mac: None,
         ports: Vec::new(),
     };
-    let mut run_model = Run::new(VERSION, board, vec![RAM_IMAGE]);
+    let ids = std::iter::once(RAM_IMAGE).chain(plan.iter().map(|test| test.id));
+    let mut run_model = Run::new(VERSION, board, ids.collect());
     let mut progress = Vec::new();
     run(
         &mut Session {
@@ -93,14 +114,16 @@ fn run_on(
             observer: &mut |event| progress.push(event),
         },
         options,
-        Facts {
+        &Facts {
             caps,
             mac: Mac::parse(MAC).unwrap(),
             revision,
+            psram: Some(None),
+            flash_id,
         },
+        plan,
     );
-    let report = run_model.complete(HardReset::done());
-    (report.tests()[0].outcome.clone(), probe, progress)
+    (run_model.complete(HardReset::done()), probe, progress)
 }
 
 fn v0_2() -> Option<Revision> {
@@ -353,4 +376,342 @@ fn bench_captures_go_through_the_session() {
             if reason.starts_with("the test firmware gave up: ")),
         "{actions:?}"
     );
+}
+
+// --- The firmware's tests ---------------------------------------------------------------------
+
+/// The `session-c6` example of spec §10, as the image would write it: the CRCs computed, the
+/// host's `run` left out (the host sends it) and this release's version in the `hello`.
+fn session_c6() -> Vec<ConsoleStep> {
+    let path: std::path::PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "docs",
+        "context",
+        "spec",
+        "result-protocol.md",
+    ]
+    .iter()
+    .collect();
+    let spec = std::fs::read_to_string(path).unwrap();
+    let block = spec
+        .split("<!-- example: session-c6 -->\n```\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n```").next())
+        .unwrap();
+    let mut steps = Vec::new();
+    for line in block.lines() {
+        let Some(body) = line.strip_suffix(" *....") else {
+            steps.push(log(line));
+            continue;
+        };
+        if body.starts_with("@DKT1 run ") {
+            continue;
+        }
+        let body = body.replace("fw=0.2.0", &format!("fw={VERSION}"));
+        let crc = crate::probe::protocol::crc16(body.as_bytes());
+        steps.push(ConsoleStep::Bytes(
+            format!("{body} *{crc:04X}\r\n").into_bytes(),
+        ));
+        if body.starts_with("@DKT1 hello ") {
+            steps.push(ConsoleStep::AwaitWrite);
+        }
+    }
+    steps
+}
+
+fn image_dir() -> FirmwareDir {
+    FirmwareDir::new().with_image("build-esp32c6", "esp32c6", 0, 99)
+}
+
+fn flash_and_mem() -> Vec<Planned> {
+    firmware::plan(&[Suite::Flash, Suite::Mem])
+}
+
+/// The report's tests other than the load.
+fn firmware_rows(report: &Report) -> Vec<&TestResult> {
+    let tests = report.tests().iter();
+    tests.filter(|test| test.id != RAM_IMAGE).collect()
+}
+
+/// `(test, state, reason, read)` of every test of the report.
+fn rows(report: &Report) -> Vec<(String, State, Option<String>, Option<String>)> {
+    report
+        .tests()
+        .iter()
+        .map(|test| {
+            let outcome = &test.outcome;
+            (
+                test.id.to_string(),
+                outcome.state(),
+                outcome.reason().map(|r| r.as_str().to_owned()),
+                outcome.read().map(|r| r.as_str().to_owned()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_spec_session_ends_in_the_report_and_in_json() {
+    let dir = image_dir();
+    let probe = fake("esp32c6").with_console_script(session_c6());
+    let (report, _, progress) = run_plan(probe, &confirmed(dir.path()), v0_2(), &flash_and_mem());
+    let skip = Some("chip has no PSRAM support".to_owned());
+    let mut rows = rows(&report);
+    // Report order (spec §9): the app's flash tests after the ROM's, then the load, then mem.
+    let load = rows.remove(3);
+    assert_eq!((load.0.as_str(), load.1), ("load/ram-image", State::Pass));
+    assert_eq!(
+        rows,
+        [
+            (
+                "flash/jedec-from-app".to_owned(),
+                State::Pass,
+                None,
+                Some("0x684018".to_owned())
+            ),
+            (
+                "flash/read-crosscheck".to_owned(),
+                State::Pass,
+                None,
+                Some("3f1c0d8e2b7a4c59a1e0f6d2c8b9e4a7".to_owned())
+            ),
+            (
+                "flash/blank-sector-write".to_owned(),
+                State::Pass,
+                None,
+                Some("0x00FFF000".to_owned())
+            ),
+            (
+                "mem/sram-march".to_owned(),
+                State::Pass,
+                None,
+                Some("320 KiB of 352 KiB internal heap".to_owned())
+            ),
+            ("mem/psram-size".to_owned(), State::Skip, skip.clone(), None),
+            ("mem/psram-march".to_owned(), State::Skip, skip, None),
+        ]
+    );
+    // The ROM's JEDEC ID is the expected value of the app's.
+    let jedec = &report.tests()[0].outcome;
+    assert_eq!(jedec.expected().map(SafeText::as_str), Some("0x684018"));
+    // Every test was announced: started (the skips need no start) and finished.
+    let finished = progress
+        .iter()
+        .filter(|event| matches!(event, Progress::Finished(_)))
+        .count();
+    assert_eq!(finished, 7);
+    assert!(progress.contains(&Progress::Started(firmware::SRAM_MARCH)));
+    assert!(!progress.contains(&Progress::Started(firmware::PSRAM_SIZE)));
+
+    // Through --json and back: the same report (spec report-json.md, schema 1).
+    let line = crate::report::json::to_json_line(&report).unwrap();
+    assert_eq!(crate::report::json::parse(&line).unwrap(), report);
+    let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert_eq!(value["tests"][4]["suite"], "mem");
+}
+
+#[test]
+fn a_failed_or_skipped_load_runs_none_of_the_firmware_s_tests() {
+    let plan = firmware::plan(&[Suite::Flash, Suite::Mem, Suite::Cpu, Suite::Clock]);
+    let (report, _, _) = run_plan(fake("esp32c6"), &OnBoard::NotConfirmed, v0_2(), &plan);
+    for test in firmware_rows(&report) {
+        assert_eq!(
+            test.outcome.reason().map(SafeText::as_str),
+            Some("not run: load/ram-image skipped"),
+            "{}",
+            test.id
+        );
+    }
+    let dir = image_dir();
+    let probe = fake("esp32c6").fail_at(Step::LoadRam, ProbeError::Timeout);
+    let (report, _, _) = run_plan(probe, &confirmed(dir.path()), v0_2(), &plan);
+    assert_eq!(report.tests().len(), 11);
+    for test in firmware_rows(&report) {
+        assert_eq!(
+            test.outcome.reason().map(SafeText::as_str),
+            Some("not run: load/ram-image failed")
+        );
+    }
+    let probe = fake("esp32c6").with_console_script([hello("9.9.9")]);
+    let (report, _, _) = run_plan(probe, &confirmed(dir.path()), v0_2(), &plan);
+    assert_eq!(outcome_of(&report, "load/ram-image").0, State::Fail);
+    assert_eq!(
+        firmware_rows(&report)[0]
+            .outcome
+            .reason()
+            .map(SafeText::as_str),
+        Some("not run: load/ram-image failed")
+    );
+}
+
+/// Hello, run, the `begin` of the `cpu` suite, then `steps`.
+fn cpu_session(steps: Vec<ConsoleStep>) -> Report {
+    let dir = image_dir();
+    let mut script = vec![
+        hello(VERSION),
+        ConsoleStep::AwaitWrite,
+        rec("begin", &[("suite", "cpu"), ("tests", "cores,clock")]),
+    ];
+    script.extend(steps);
+    let probe = fake("esp32c6").with_console_script(script);
+    run_plan(
+        probe,
+        &confirmed(dir.path()),
+        v0_2(),
+        &firmware::plan(&[Suite::Cpu]),
+    )
+    .0
+}
+
+fn start(name: &str) -> ConsoleStep {
+    rec("start", &[("suite", "cpu"), ("name", name)])
+}
+
+fn test(name: &str, read: &str) -> ConsoleStep {
+    rec(
+        "test",
+        &[
+            ("suite", "cpu"),
+            ("name", name),
+            ("state", "pass"),
+            ("ms", "3"),
+            ("read", read),
+        ],
+    )
+}
+
+fn end() -> ConsoleStep {
+    rec(
+        "end",
+        &[
+            ("suite", "cpu"),
+            ("pass", "2"),
+            ("fail", "0"),
+            ("skip", "0"),
+        ],
+    )
+}
+
+fn done_cpu() -> ConsoleStep {
+    rec("done", &[("pass", "2"), ("fail", "0"), ("skip", "0")])
+}
+
+fn outcome_of(report: &Report, name: &str) -> (State, Option<String>) {
+    let test = report
+        .tests()
+        .iter()
+        .find(|t| t.id.to_string() == name)
+        .unwrap();
+    (
+        test.outcome.state(),
+        test.outcome.reason().map(|r| r.as_str().to_owned()),
+    )
+}
+
+#[test]
+fn the_board_judged_by_the_host_rules() {
+    // The C6 has one HP core and runs at 160 MHz.
+    let report = cpu_session(vec![
+        start("cores"),
+        test("cores", "1"),
+        start("clock"),
+        test("clock", "160000/159990"),
+        end(),
+        done_cpu(),
+    ]);
+    assert_eq!(outcome_of(&report, "cpu/cores"), (State::Pass, None));
+    assert_eq!(outcome_of(&report, "cpu/clock"), (State::Pass, None));
+    // Two cores on a one-core chip: the table and the chip disagree on an invariant.
+    let report = cpu_session(vec![
+        test("cores", "2"),
+        test("clock", "160000/160000"),
+        end(),
+        done_cpu(),
+    ]);
+    assert_eq!(
+        outcome_of(&report, "cpu/cores"),
+        (
+            State::Fail,
+            Some("cores differs from the capability table".to_owned())
+        )
+    );
+}
+
+#[test]
+fn timeout_reset_corrupt_and_duplicate_reach_the_report() {
+    let not_run = Some("not run: cpu/cores failed".to_owned());
+    // Timeout: 2 s for cpu/cores.
+    let report = cpu_session(vec![
+        start("cores"),
+        ConsoleStep::Silence(Duration::from_secs(3)),
+    ]);
+    assert_eq!(
+        outcome_of(&report, "cpu/cores"),
+        (State::Fail, Some("timeout after 2000 ms".to_owned()))
+    );
+    assert_eq!(
+        outcome_of(&report, "cpu/clock"),
+        (State::Skip, not_run.clone())
+    );
+
+    // A reset in the middle of a test.
+    let report = cpu_session(vec![
+        start("cores"),
+        log("ESP-ROM:esp32c6-20220919"),
+        log("rst:0xc (SW_CPU),boot:0x6e (SPI_FAST_FLASH_BOOT)"),
+    ]);
+    assert_eq!(
+        outcome_of(&report, "cpu/cores"),
+        (
+            State::Fail,
+            Some("board reset during the test (rst:0xc (SW_CPU))".to_owned())
+        )
+    );
+    assert_eq!(outcome_of(&report, "cpu/clock"), (State::Skip, not_run));
+
+    // A corrupted result line, and a duplicate one.
+    let ConsoleStep::Bytes(good) = test("cores", "1") else {
+        unreachable!()
+    };
+    let mut bad = good.clone();
+    bad[10] ^= 0x20;
+    let report = cpu_session(vec![
+        start("cores"),
+        ConsoleStep::Bytes(bad),
+        test("clock", "160000/160000"),
+        test("clock", "160000/160000"),
+        end(),
+        done_cpu(),
+    ]);
+    assert_eq!(
+        outcome_of(&report, "cpu/cores"),
+        (
+            State::Fail,
+            Some("no valid result line (1 corrupted)".to_owned())
+        )
+    );
+    assert_eq!(
+        outcome_of(&report, "cpu/clock"),
+        (State::Fail, Some("duplicate result line".to_owned()))
+    );
+}
+
+#[test]
+fn the_current_image_has_none_of_the_firmware_s_suites() {
+    // What FIRMWARE_SUITES protects against: the catalog's tests with an image that has no suite.
+    let all = firmware::plan(&[Suite::Flash, Suite::Mem, Suite::Cpu, Suite::Clock]);
+    assert_eq!(all.len(), FIRMWARE_TESTS.len());
+    let dir = image_dir();
+    let probe =
+        fake("esp32c6").with_console_script([hello(VERSION), ConsoleStep::AwaitWrite, done()]);
+    let (report, _, _) = run_plan(probe, &confirmed(dir.path()), v0_2(), &all);
+    for test in firmware_rows(&report) {
+        assert_eq!(
+            test.outcome.reason().map(SafeText::as_str),
+            Some("the firmware did not plan this test")
+        );
+    }
+    assert!(firmware::FIRMWARE_SUITES.is_empty());
 }

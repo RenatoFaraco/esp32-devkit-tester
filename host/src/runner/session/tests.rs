@@ -111,6 +111,7 @@ fn hello(change: &str) -> String {
 fn loaded() -> Action {
     Action::Loaded {
         fw: "0.2.0".to_owned(),
+        image: Image::Full,
     }
 }
 
@@ -138,8 +139,35 @@ fn board(id: TestId, state: State, ms: u64, read: Option<&str>, msg: Option<&str
             ms,
             read: read.map(SafeText::from_board),
             msg: msg.map(SafeText::from_board),
+            host_ms: None,
         },
     )
+}
+
+/// [`board`] for a test whose `start` the PC received `host_ms` before its `test`.
+fn timed(action: Action, host_ms: u64) -> Action {
+    match action {
+        Action::Finished(
+            id,
+            Ended::Board {
+                state,
+                ms,
+                read,
+                msg,
+                ..
+            },
+        ) => Action::Finished(
+            id,
+            Ended::Board {
+                state,
+                ms,
+                read,
+                msg,
+                host_ms: Some(host_ms),
+            },
+        ),
+        other => other,
+    }
 }
 
 fn passed(id: TestId, ms: u64) -> Action {
@@ -280,7 +308,7 @@ fn results_come_out_at_the_end_of_the_suite_in_plan_order() {
     assert_eq!(
         bench.rec("end suite=flash pass=1 fail=1 skip=1"),
         [
-            board(JEDEC, State::Pass, 1, Some("0x684018"), None),
+            timed(board(JEDEC, State::Pass, 1, Some("0x684018"), None), 0),
             board(CROSS, State::Skip, 0, None, Some("pure")),
             board(WRITE, State::Fail, 7, None, Some("sector ? not blank")),
         ]
@@ -288,6 +316,27 @@ fn results_come_out_at_the_end_of_the_suite_in_plan_order() {
     assert_eq!(bench.rec("done pass=1 fail=1 skip=1"), []);
     assert!(bench.session.is_over());
     assert!(!bench.logged("done says"));
+}
+
+#[test]
+fn the_pc_times_each_started_test() {
+    let mut bench = Bench::in_flash_suite();
+    bench.rec("start suite=flash name=jedec-from-app");
+    bench.now += 2_003;
+    bench.rec("test suite=flash name=jedec-from-app state=pass ms=2000");
+    // Without its start the PC has nothing to time.
+    bench.rec("test suite=flash name=read-crosscheck state=pass ms=5");
+    // A start of another test does not time this one.
+    bench.rec("start suite=flash name=read-crosscheck");
+    bench.rec("test suite=flash name=blank-sector-write state=pass ms=4");
+    assert_eq!(
+        bench.rec("end suite=flash pass=3 fail=0 skip=0"),
+        [
+            timed(passed(JEDEC, 2000), 2_003),
+            passed(CROSS, 5),
+            passed(WRITE, 4),
+        ]
+    );
 }
 
 #[test]

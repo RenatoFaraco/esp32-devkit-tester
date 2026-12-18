@@ -26,7 +26,7 @@
 
 use std::time::Duration;
 
-use super::firmware::FIRMWARE_SUITES;
+use super::firmware::{self, FIRMWARE_SUITES};
 use super::{
     Clock, OnBoard, PortSync, Progress, Session, Sleeper, SuiteFacts, SyncError, UART_BRIDGE,
     USB_SERIAL_JTAG, board_plan, catalog, native_serial_mac, onboard, port_tests,
@@ -639,11 +639,14 @@ fn board_suites(
                 observer,
             },
             on_board,
-            onboard::Facts {
+            &onboard::Facts {
                 caps,
                 mac,
                 revision: facts.revision,
+                psram: facts.psram.clone(),
+                flash_id: facts.flash_id,
             },
+            &firmware::plan(FIRMWARE_SUITES),
         );
     }
     (run.complete(HardReset::done()).tests().to_vec(), facts)
