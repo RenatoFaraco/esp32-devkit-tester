@@ -110,7 +110,7 @@ Com duas placas ligadas, as duas aparecem e você escolhe qual testar:
 
 ### 2.2 Autorizar o teste
 
-![autorizar o teste](manual/img/c6_both_consent.svg)
+![autorizar o teste](manual/img/c6_load_consent.svg)
 
 Antes de abrir qualquer porta, o testador diz o que vai fazer na placa e pergunta até onde pode ir:
 - **`enter` ROM + RAM:** os testes da ROM e depois o firmware de teste, carregado **só na RAM**.
@@ -155,6 +155,8 @@ identificação, a ponte entra na árvore da placa certa (imagem 2.1).
 - Durante a carga, a linha `ram-image` mostra uma barra com os KiB enviados, a velocidade (o baud da
   ponte, ou `native USB`) e os segundos; depois, `waiting for the test firmware…` até o firmware
   responder.
+
+  ![carga na RAM](manual/img/c6_load_running.svg)
 - `q` cancela: a placa recebe o reset de volta ao firmware e a tela volta à lista.
 
 ### 2.5 Relatório

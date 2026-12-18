@@ -109,7 +109,7 @@ With two boards plugged in, both show up and you pick which one to test:
 
 ### 2.2 Allowing the test
 
-![allowing the test](manual/img/c6_both_consent.svg)
+![allowing the test](manual/img/c6_load_consent.svg)
 
 Before it opens any port, the tester says what it will do on the board and asks how far it may
 go:
@@ -157,6 +157,8 @@ touched. Meanwhile, the board known only through its native port shows as
 - During the load, the `ram-image` row shows a bar with the KiB sent, the speed (the bridge's
   baud, or `native USB`) and the seconds; then `waiting for the test firmware…` until the firmware
   answers.
+
+  ![RAM load](manual/img/c6_load_running.svg)
 - `q` cancels: the board still gets its reset back to its firmware and the screen returns to the
   list.
 
