@@ -24,7 +24,11 @@ Each version has a product requirements document (in Portuguese) in
   to flash. It runs only with the new `--yes`, together with `--no-tui` or `--json`; otherwise, and
   always in the TUI for now, it is a SKIP. Every report has one more test.
 - `--firmware-dir DIR`, or the `DKT_FIRMWARE_DIR` variable: the folder with the test firmware builds.
-- `--json`: new suite `load` (additive, `schema_version` is still 1).
+- `--json`: new suites `load`, `mem`, `cpu` and `clock` (additive, `schema_version` is still 1).
+- The host's rules for the test firmware's results (#82): PSRAM against the eFuse, cores against
+  the chip, CPU clock within 1 %, the board's clock against the PC's within 2 %, temperature
+  range, and the flash's JEDEC ID read by the app against the ROM's. The tests appear in the
+  report as the firmware gets their suites (#84–#86).
 
 ## [0.1.4] - 2026-12-06
 
