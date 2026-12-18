@@ -135,6 +135,7 @@ fn drawing_a_session_is_deterministic() {
         [
             "c6_confirm.svg",
             "c6_list.svg",
+            "c6_consent.svg",
             "c6_running.svg",
             "c6_report.svg",
             "c6_board.svg",

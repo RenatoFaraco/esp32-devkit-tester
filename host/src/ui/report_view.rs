@@ -26,9 +26,10 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::{Live, bold, cyan, gray, green, red, safe, spread, yellow};
+use super::{Live, SPINNER_STEP, bold, cyan, gray, green, red, safe, spread, yellow};
 use crate::report::{Finding, Report, SafeText, State, TestId, TestResult};
 use crate::runner::MAC_EFUSE_REG;
+use crate::runner::{Loading, RAM_IMAGE};
 
 /// Width of the test-name column.
 const TEST_COLUMN: usize = 20;
@@ -364,7 +365,12 @@ fn suite_lines(tests: impl Iterator<Item = (TestId, Line<'static>)>) -> Vec<Line
 
 /// The body of the `Running` screen: finished tests with their details, the one in flight with
 /// `spinner` (and the port it waits for), then `…` while tests are still pending.
-pub(super) fn running_lines(live: &Live, spinner: &str, width: u16) -> Vec<Line<'static>> {
+pub(super) fn running_lines(
+    live: &Live,
+    spinner: &str,
+    tick: usize,
+    width: u16,
+) -> Vec<Line<'static>> {
     let mut pending = false;
     let shown = live.plan.iter().flat_map(|id| {
         if let Some(test) = live.results.iter().find(|test| test.id == *id) {
@@ -372,10 +378,21 @@ pub(super) fn running_lines(live: &Live, spinner: &str, width: u16) -> Vec<Line<
         }
         if live.current == Some(*id) {
             let mut spans = test_prefix(Span::styled(spinner.to_owned(), cyan()), *id);
+            let room = usize::from(width).saturating_sub(width_of(&spans) + MARGIN);
             if let Some(port) = &live.waiting {
-                let room = usize::from(width).saturating_sub(width_of(&spans) + MARGIN);
                 let text = format!("waiting for {} to come back…", safe(&port.name));
                 spans.push(Span::styled(fit(&text, room), gray()));
+            } else if *id == RAM_IMAGE && live.awaiting {
+                spans.push(Span::styled(
+                    fit("waiting for the test firmware…", room),
+                    gray(),
+                ));
+            } else if *id == RAM_IMAGE
+                && let Some((loading, since)) = live.loading
+            {
+                let ticks = u64::try_from(tick.saturating_sub(since)).unwrap_or(u64::MAX);
+                let step = u64::try_from(SPINNER_STEP.as_millis()).unwrap_or(u64::MAX);
+                spans.extend(load_spans(loading, ticks.saturating_mul(step), room));
             }
             return vec![(*id, Line::from(spans))];
         }
@@ -387,6 +404,40 @@ pub(super) fn running_lines(live: &Live, spinner: &str, width: u16) -> Vec<Line<
         lines.push(Line::styled("    …", gray()));
     }
     lines
+}
+
+/// Most cells of the load bar.
+const BAR_CELLS: usize = 22;
+
+/// Fewest cells worth drawing; with less room the bar goes and the numbers stay.
+const MIN_BAR_CELLS: usize = 6;
+
+/// `██████░░░░  88 / 145 KiB · 460800 baud · 2.1 s` in `room` columns (PRD v0.2 H6).
+pub(super) fn load_spans(loading: Loading, elapsed_ms: u64, room: usize) -> Vec<Span<'static>> {
+    let kib = |bytes: u64| bytes.saturating_add(512) / 1024;
+    let wire = loading
+        .baud
+        .map_or_else(|| "native USB".to_owned(), |baud| format!("{baud} baud"));
+    let text = format!(
+        "  {} / {} KiB · {wire} · {}.{} s",
+        kib(loading.sent),
+        kib(loading.total),
+        elapsed_ms / 1000,
+        elapsed_ms % 1000 / 100
+    );
+    let cells = room.saturating_sub(text.chars().count()).min(BAR_CELLS);
+    if cells < MIN_BAR_CELLS {
+        return vec![Span::styled(fit(text.trim_start(), room), gray())];
+    }
+    let total = loading.total.max(1);
+    let filled = usize::try_from(loading.sent.min(total).saturating_mul(cells as u64) / total)
+        .unwrap_or(cells)
+        .min(cells);
+    vec![
+        Span::styled("█".repeat(filled), cyan()),
+        Span::styled("░".repeat(cells - filled), gray()),
+        Span::styled(text, gray()),
+    ]
 }
 
 /// The scrolling body of the `Done` screen: every test with its details, by suite.

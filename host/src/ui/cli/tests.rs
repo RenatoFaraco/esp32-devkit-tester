@@ -151,7 +151,17 @@ fn bench_probes() -> impl FnMut(&PortDesc) -> Box<dyn Probe> + Send + 'static {
 
 #[test]
 fn parses_flags_and_port_forms() {
-    assert_eq!(parse_args(args(&[])), Ok(Command::Tui));
+    assert_eq!(
+        parse_args(args(&[])),
+        Ok(Command::Tui { firmware_dir: None })
+    );
+    // The TUI takes the folder of the images; its consent screen asks the rest.
+    assert_eq!(
+        parse_args(args(&["--firmware-dir", "fw"])),
+        Ok(Command::Tui {
+            firmware_dir: Some(PathBuf::from("fw"))
+        })
+    );
     assert_eq!(parse_args(args(&["--help"])), Ok(Command::Help));
     assert_eq!(parse_args(args(&["-h"])), Ok(Command::Help));
     assert_eq!(parse_args(args(&["--version"])), Ok(Command::Version));
@@ -290,8 +300,7 @@ fn yes_and_firmware_dir_are_for_runs_without_the_tui() {
     );
     assert!(parse_args(args(&["--no-tui", "--no-flash-write=yes"])).is_err());
     for bad in [
-        &["--firmware-dir", "fw"][..],
-        &["--no-tui", "--firmware-dir"],
+        &["--no-tui", "--firmware-dir"][..],
         &["--no-tui", "--firmware-dir="],
         &["--no-tui", "--firmware-dir", "a", "--firmware-dir", "b"],
         &["--no-tui", "--yes=no"],
@@ -748,7 +757,7 @@ fn wsl1_is_refused_before_any_port_is_opened() {
     let mut stderr = Vec::new();
     assert_eq!(
         launch(
-            &Command::Tui,
+            &Command::Tui { firmware_dir: None },
             Platform::Wsl(Wsl::V1),
             &mut stderr,
             &mut |_| 0
@@ -757,7 +766,7 @@ fn wsl1_is_refused_before_any_port_is_opened() {
     );
     assert_eq!(
         launch(
-            &Command::Tui,
+            &Command::Tui { firmware_dir: None },
             Platform::Wsl(Wsl::V2),
             &mut stderr,
             &mut |_| 7

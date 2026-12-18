@@ -13,6 +13,7 @@
 //! |-----------------------|-------------------------------|-----------------------------------------|
 //! | `<name>_confirm.svg`  | no `--port`, bridges to ask   | the list with the "Identify bridges" box |
 //! | `<name>_list.svg`     | no `--port`                   | the list after the identification       |
+//! | `<name>_consent.svg`  | no `--port`, a report         | the list with the consent box (`enter`) |
 //! | `<name>_running.svg`  | no `--port`, a report         | mid-run (see below)                     |
 //! | `<name>_report.svg`   | no `--port`, a report         | `Done`, Report tab                      |
 //! | `<name>_board.svg`    | no `--port`, a report         | `Done`, Board tab                       |
@@ -26,8 +27,13 @@
 //!
 //! A screen is as tall as its content (no scrolling), at most [`MAX_ROWS`] rows; a longer one
 //! keeps the app's own `↓ N more` footer, a longer transcript ends in a `…` line. The
-//! confirmation box is the exception: it is drawn on the 80×24 terminal the app assumes, since
-//! it is centred over the list.
+//! confirmation and consent boxes are the exception: they are drawn on the 80×24 terminal the
+//! app assumes, since they are centred over the list.
+//!
+//! The identification goes through `i` and its own box, as a user who looks at the list first
+//! would; the consent box then shows the folder [`FIRMWARE_DIR`] (the repository's, as in the
+//! manual's commands), and the key is the one the recorded run had: `enter` when the image was
+//! loaded, `n` when `load/ram-image` says it needed a confirmation.
 
 mod session;
 pub mod svg;
@@ -58,9 +64,13 @@ use crate::runner::{self, Board, Identified, UART_BRIDGE, USB_SERIAL_JTAG};
 use crate::transport::{Mac, PortClass, PortDesc, classify};
 
 /// The screen names, as in the file names `<session>_<screen>.svg`.
-pub const SCREENS: [&str; 7] = [
-    "confirm", "list", "running", "report", "board", "text", "json",
+pub const SCREENS: [&str; 8] = [
+    "confirm", "list", "consent", "running", "report", "board", "text", "json",
 ];
+
+/// The folder of the test images on the consent screen: `--firmware-dir firmware`, as in the
+/// manual's commands from the repository's root.
+pub const FIRMWARE_DIR: &str = "firmware";
 
 /// Width of every image, in columns (the TUI's page).
 pub const COLUMNS: u16 = PAGE_WIDTH;
@@ -178,10 +188,10 @@ fn tui_screens(
     report: Option<&Report>,
 ) -> Result<Vec<(&'static str, Buffer)>, SessionError> {
     let mut shots = Vec::new();
-    let mut app = App::new();
+    let mut app = App::new().with_firmware_dir(Some(FIRMWARE_DIR.into()));
     app.on_event(Event::Boards(runner::pre_group(ports)));
     if !app.never_asked().is_empty() {
-        app.on_key(press(KeyCode::Enter));
+        app.on_key(press(KeyCode::Char('i')));
         // The box is centred over the list: drawn on the classic terminal the app assumes,
         // as a user first sees it (a screen cut to the list would hide the list under it).
         let (columns, rows) = DEFAULT_SIZE;
@@ -211,7 +221,21 @@ fn tui_screens(
         return Ok(shots);
     }
     app.selected = Some(mac);
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    app.on_key(press(KeyCode::Enter));
+    let (columns, rows) = DEFAULT_SIZE;
+    app.resize(columns, rows);
+    shots.push(("consent", render(&app, columns, rows)?));
+    let not_confirmed = report.tests().iter().any(|test| {
+        test.id == runner::RAM_IMAGE
+            && test.outcome.reason().map(|reason| reason.as_str())
+                == Some(runner::onboard::SKIP_NOT_CONFIRMED)
+    });
+    let key = if not_confirmed {
+        KeyCode::Char('n')
+    } else {
+        KeyCode::Enter
+    };
+    let Action::Run(board, _) = app.on_key(press(key)) else {
         return Ok(shots);
     };
     for event in running_events(&board, report) {

@@ -142,7 +142,10 @@ Exit codes:
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// The terminal UI.
-    Tui,
+    Tui {
+        /// `--firmware-dir`: where the consent screen's RAM load finds the test images.
+        firmware_dir: Option<PathBuf>,
+    },
     /// One run without the TUI.
     Run(RunOptions),
     /// Print the usage and exit 0.
@@ -171,9 +174,7 @@ impl RunOptions {
     /// empty variable is an unset one.
     fn or_firmware_dir(mut self, folder: Option<OsString>) -> RunOptions {
         if self.firmware_dir.is_none() {
-            self.firmware_dir = folder
-                .filter(|folder| !folder.is_empty())
-                .map(PathBuf::from);
+            self.firmware_dir = firmware_dir_from(folder);
         }
         self
     }
@@ -189,6 +190,13 @@ impl RunOptions {
             OnBoard::NotConfirmed
         }
     }
+}
+
+/// The folder named by the value of [`FIRMWARE_DIR_VAR`]; an empty variable is an unset one.
+fn firmware_dir_from(folder: Option<OsString>) -> Option<PathBuf> {
+    folder
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
 }
 
 /// A command line that cannot be run; the text is for stderr (exit code 2).
@@ -280,16 +288,18 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
             "--port needs --no-tui or --json (the TUI picks the board on screen)".to_owned(),
         ));
     }
+    // In the TUI the consent screen asks: no flag consents for it.
     for (given, flag) in [
         (options.yes, "--yes"),
         (options.no_flash_write, "--no-flash-write"),
-        (options.firmware_dir.is_some(), "--firmware-dir"),
     ] {
         if given {
             return Err(UsageError(format!("{flag} needs --no-tui or --json")));
         }
     }
-    Ok(Command::Tui)
+    Ok(Command::Tui {
+        firmware_dir: options.firmware_dir,
+    })
 }
 
 /// The whole program: parses `args` (without the program name), refuses an unsupported
@@ -310,7 +320,7 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> u8 {
         Command::Version => {
             return print_stdout(&format!("devkit-tester {}\n", env!("CARGO_PKG_VERSION")));
         }
-        Command::Tui | Command::Run(_) => {}
+        Command::Tui { .. } | Command::Run(_) => {}
     }
     launch(
         &command,
@@ -322,7 +332,12 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> u8 {
                     .clone()
                     .or_firmware_dir(std::env::var_os(FIRMWARE_DIR_VAR)),
             ),
-            Command::Tui | Command::Help | Command::Version => tui_system(),
+            Command::Tui { firmware_dir } => tui_system(
+                firmware_dir
+                    .clone()
+                    .or_else(|| firmware_dir_from(std::env::var_os(FIRMWARE_DIR_VAR))),
+            ),
+            Command::Help | Command::Version => EXIT_PASS,
         },
     )
 }
@@ -355,8 +370,8 @@ fn launch(
 }
 
 /// The TUI, with an error that stops it reported on stderr (exit code 2: no report).
-fn tui_system() -> u8 {
-    match super::run() {
+fn tui_system(firmware_dir: Option<PathBuf>) -> u8 {
+    match super::run(firmware_dir) {
         Ok(()) => EXIT_PASS,
         Err(error) => {
             let _ = writeln!(io::stderr(), "devkit-tester: {error}");
