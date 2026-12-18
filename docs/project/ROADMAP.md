@@ -62,7 +62,9 @@ Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como únic
 - [x] Catálogo v0.2 (`mem`, `cpu`, `clock`, `flash`) e regras do host no runner/report e no `--json` (#82).
       Cada teste entra no plano do host junto com a suíte dele no firmware: a lista
       `FIRMWARE_SUITES` (`host/src/runner/firmware.rs`) está vazia, e cada #84–#86 liga a sua
-- [ ] Consentimento na TUI (tudo / só RAM / só ROM), `--no-flash-write`, progresso (#83)
+- [x] Consentimento na TUI (tudo / só RAM / só ROM), `--no-flash-write`, progresso (#83). A tela
+      monta passos e teclas a partir do plano: "write ONE blank sector" e `r` só aparecem quando
+      `flash/blank-sector-write` estiver no `FIRMWARE_SUITES` (#86/#89)
 - [ ] Suítes `mem` (SRAM/PSRAM March C-), `cpu`, `clock`; flash só leitura
 - [ ] Portões de segurança (SDM, Secure Boot, flash cifrada) e campo `ram_image` na tabela
 - [ ] Diário de restauração, restauração pendente, `--forget-restore`; teste de escrita no setor

@@ -41,6 +41,9 @@ pub(crate) struct Facts<'a> {
     pub(crate) rom_md5: Option<[u8; 16]>,
     /// The `hello` said `image=pure` (original ESP32: no flash driver, cache or PSRAM).
     pub(crate) pure_image: bool,
+    /// Why the host sent `run flash-sector=none`, when it did: the reason of the firmware's
+    /// `flash/blank-sector-write` skip is the host's (spec §8).
+    pub(crate) no_sector: Option<&'a str>,
 }
 
 /// The outcome of `id` in the report.
@@ -65,6 +68,11 @@ pub(crate) fn judge(id: TestId, ended: Ended, facts: &Facts) -> Outcome {
     let raw = read.as_ref().map(SafeText::as_str).unwrap_or_default();
     match state {
         State::Skip => {
+            if id == BLANK_SECTOR_WRITE
+                && let Some(why) = facts.no_sector
+            {
+                return Outcome::skip(why);
+            }
             if id == PSRAM_SIZE
                 && !facts.pure_image
                 && let Some(Some(declared)) = facts.psram

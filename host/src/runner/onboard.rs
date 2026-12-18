@@ -18,16 +18,20 @@ use std::time::Duration;
 use super::session::{
     Action, BoardSession, DONE_MARGIN_MS, Expected, HELLO_TIMEOUT_MS, Planned, RUN_TIMEOUT_MS,
 };
-use super::{RAM_IMAGE, REVISION, Session, rules};
+use super::{Loading, Progress, RAM_IMAGE, REVISION, Session, rules};
 use crate::chips::ChipCaps;
 use crate::image::{self, ImageError};
 use crate::probe::protocol::{Image, LineFramer, run_line};
-use crate::probe::{EmbeddedMem, FlashId, RamImage, Revision};
+use crate::probe::{EmbeddedMem, FlashId, LoadProgress, RamImage, Revision};
 use crate::report::{Outcome, SafeText, State};
 use crate::transport::Mac;
 
 /// SKIP reason without the user's consent (spec §8).
 pub const SKIP_NOT_CONFIRMED: &str = "needs confirmation (TUI) or --yes";
+
+/// SKIP reason of `flash/blank-sector-write` when the user allowed the RAM only (TUI `[r]`,
+/// `--no-flash-write`; PRD v0.2 criterion 7).
+pub const FLASH_WRITE_OFF: &str = "flash writes not allowed (--no-flash-write)";
 
 /// FAIL reason when the load was confirmed but nobody said where the images are (spec §8).
 pub const FAIL_NO_FIRMWARE_DIR: &str =
@@ -35,6 +39,9 @@ pub const FAIL_NO_FIRMWARE_DIR: &str =
 
 /// Wire speed of the load on a USB-UART bridge (measured on the bench in #78).
 const LOAD_BAUD: u32 = 460_800;
+
+/// The ROM's own speed, where a failed fast load is retried (`probe::Probe::load_ram`).
+const ROM_BAUD: u32 = 115_200;
 
 /// Longest wait of one console read. Each line is stamped with the time of the read that
 /// brought it, so this is also the resolution of the PC's clock in `clock/xtal-vs-host`: 20 ms
@@ -51,6 +58,9 @@ pub enum OnBoard {
     Confirmed {
         /// Folder with the `build-<target>` folders ([`image::scan`]), if one was configured.
         firmware_dir: Option<PathBuf>,
+        /// The user also agreed to the test of one blank flash sector (ADR-012); `false` is
+        /// "RAM only".
+        flash_write: bool,
     },
 }
 
@@ -68,6 +78,8 @@ pub(super) struct Facts {
     pub(super) psram: Option<Option<EmbeddedMem>>,
     /// `flash/jedec-id`, when it was read.
     pub(super) flash_id: Option<FlashId>,
+    /// The session's port is the native USB one (no baud on the wire).
+    pub(super) native: bool,
 }
 
 /// Runs [`RAM_IMAGE`] on the ROM session open in `session`, then the firmware's tests of `plan`
@@ -90,9 +102,15 @@ pub(super) fn run(session: &mut Session, options: &OnBoard, facts: &Facts, plan:
         return;
     }
     let start = session.clock.now_ms();
+    let mut meter = Meter::new(bytes, (!facts.native).then_some(LOAD_BAUD));
+    let observer = &mut *session.observer;
     let load = session
         .probe
-        .load_ram(&image, LOAD_BAUD, &mut |_| {})
+        .load_ram(&image, LOAD_BAUD, &mut |step| {
+            if let Some(loading) = meter.step(&step) {
+                observer(Progress::Loading(loading));
+            }
+        })
         .map_err(|error| format!("{error} during the RAM load"));
     let loaded = match load {
         Ok(stats) => Loaded {
@@ -107,7 +125,56 @@ pub(super) fn run(session: &mut Session, options: &OnBoard, facts: &Facts, plan:
             return;
         }
     };
-    converse(session, facts, plan, &loaded);
+    (session.observer)(Progress::AwaitingFirmware);
+    let no_sector = match options {
+        OnBoard::Confirmed {
+            flash_write: false, ..
+        } => Some(FLASH_WRITE_OFF),
+        _ => None,
+    };
+    converse(session, facts, plan, &loaded, no_sector);
+}
+
+/// Turns the probe's per-block progress into at most one [`Loading`] per percent (and the last
+/// block), so a 200 KiB image does not flood the UI's channel.
+struct Meter {
+    total: u64,
+    baud: Option<u32>,
+    sent: u64,
+    shown: Option<u64>,
+}
+
+impl Meter {
+    fn new(total: u64, baud: Option<u32>) -> Meter {
+        Meter {
+            total,
+            baud,
+            sent: 0,
+            shown: None,
+        }
+    }
+
+    fn step(&mut self, step: &LoadProgress) -> Option<Loading> {
+        let sent = u64::try_from(step.blocks_sent.saturating_mul(step.block_size))
+            .unwrap_or(u64::MAX)
+            .min(self.total);
+        if sent < self.sent && self.baud.is_some() {
+            // Counting from 0 again: the probe retries the load at the ROM's own speed.
+            self.baud = Some(ROM_BAUD);
+            self.shown = None;
+        }
+        self.sent = sent;
+        let percent = sent.saturating_mul(100) / self.total.max(1);
+        if self.shown == Some(percent) && sent != self.total {
+            return None;
+        }
+        self.shown = Some(percent);
+        Some(Loading {
+            sent,
+            total: self.total,
+            baud: self.baud,
+        })
+    }
 }
 
 /// The load that worked, for the outcome of [`RAM_IMAGE`] once the image has said `hello`.
@@ -131,7 +198,7 @@ fn not_run(session: &mut Session, plan: &[Planned], skipped: bool) {
 fn prepare(options: &OnBoard, facts: &Facts) -> Result<(RamImage, u64), Box<Outcome>> {
     let fail = |reason: &str| Box::new(Outcome::fail(reason, 0, None, None));
     let skip = |reason: &str| Box::new(Outcome::skip(reason));
-    let OnBoard::Confirmed { firmware_dir } = options else {
+    let OnBoard::Confirmed { firmware_dir, .. } = options else {
         return Err(skip(SKIP_NOT_CONFIRMED));
     };
     let Some(revision) = facts.revision else {
@@ -169,7 +236,13 @@ fn prepare(options: &OnBoard, facts: &Facts) -> Result<(RamImage, u64), Box<Outc
 
 /// Talks to the image that just started until its session is over, recording [`RAM_IMAGE`]
 /// when the image says who it is (or why the load failed), and each test of `plan` as it ends.
-fn converse(session: &mut Session, facts: &Facts, plan: &[Planned], loaded: &Loaded) {
+fn converse(
+    session: &mut Session,
+    facts: &Facts,
+    plan: &[Planned],
+    loaded: &Loaded,
+    no_sector: Option<&str>,
+) {
     const LOST: &str = "during the session with the test firmware";
     let expected = Expected {
         fw: env!("CARGO_PKG_VERSION").to_owned(),
@@ -182,6 +255,7 @@ fn converse(session: &mut Session, facts: &Facts, plan: &[Planned], loaded: &Loa
         flash_id: facts.flash_id,
         rom_md5: None,
         pure_image: false,
+        no_sector,
     };
     let mut board = BoardSession::new(expected, plan, session.clock.now_ms());
     let mut framer = LineFramer::new();

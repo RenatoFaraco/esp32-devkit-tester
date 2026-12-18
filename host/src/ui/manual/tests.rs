@@ -74,6 +74,7 @@ fn options(port: Option<&str>, run: bool) -> Capture {
         note: "synthetic: the C6 fixture through FakeProbe (CH343 + native)".to_owned(),
         port: port.map(str::to_owned),
         run,
+        on_board: runner::OnBoard::NotConfirmed,
     }
 }
 
@@ -191,6 +192,7 @@ fn the_c6_session_gives_every_screen() {
         [
             "c6_both_confirm.svg",
             "c6_both_list.svg",
+            "c6_both_consent.svg",
             "c6_both_running.svg",
             "c6_both_report.svg",
             "c6_both_board.svg",

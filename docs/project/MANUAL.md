@@ -78,8 +78,11 @@ ligado e diz o que faltou (seção 5).
 ### 1.4 Abrir
 
 ```powershell
-& $t
+& $t --firmware-dir firmware
 ```
+
+`--firmware-dir` diz onde estão os builds do firmware de teste (`firmware/build-<chip>`, na raiz
+do repositório; ou a variável `DKT_FIRMWARE_DIR`). Sem ela, o testador só fala com a ROM.
 
 A tela inicial lista o que está ligado. Ela se atualiza sozinha quando você pluga ou despluga
 uma placa, sem abrir nenhuma porta.
@@ -99,13 +102,34 @@ uma placa, sem abrir nenhuma porta.
   - **`native`** é a USB do próprio chip;
   - **`primary`** é a porta pela qual as suítes rodam: a ponte, quando existe e responde; senão,
     a próxima porta que responder.
-- `↑↓` escolhe a placa e `enter` testa.
+- `↑↓` escolhe a placa e `enter` pede a autorização para testá-la (2.2).
 
 Com duas placas ligadas, as duas aparecem e você escolhe qual testar:
 
 ![duas placas](manual/img/two_boards_list.svg)
 
-### 2.2 Identificar pontes
+### 2.2 Autorizar o teste
+
+![autorizar o teste](manual/img/c6_load_consent.svg)
+
+Antes de abrir qualquer porta, o testador diz o que vai fazer na placa e pergunta até onde pode ir:
+- **`enter` ROM + RAM:** os testes da ROM e depois o firmware de teste, carregado **só na RAM**.
+  Nada vai para a flash, e o reset do fim devolve a placa ao firmware dela.
+- **`n` ROM only:** só os testes da ROM, como na v0.1. O `load/ram-image` sai SKIP
+  `needs confirmation (TUI) or --yes`.
+- **`Esc`:** volta para a lista sem tocar em nada.
+
+A lista de passos é a desta execução. Quando um teste do firmware escrever num setor da flash em
+branco (a partir da #86), a tela ganha esse passo e a tecla `r` RAM only. Sem pasta de firmware,
+a linha `Test firmware` fica amarela e só `n` é oferecido. A autorização vale para esta execução e
+esta placa: nunca é guardada.
+
+Se houver uma ponte que ninguém identificou ainda, a mesma tela inclui o passo de identificá-la
+(2.3). Depois da identificação, o teste começa sozinho na placa escolhida. Se a identificação
+revelar mais de uma placa, a tela volta para a lista, e você escolhe uma. `s` deixa as pontes de
+fora.
+
+### 2.3 Identificar pontes
 
 ![identificar pontes](manual/img/c6_both_confirm.svg)
 
@@ -116,20 +140,26 @@ precisa:
 2. ler o MAC;
 3. resetar de volta para o firmware da placa.
 
-Por isso ele **pergunta antes**. `y` identifica e `n` pula: a ponte fica de fora e não é tocada.
+Por isso ele **pergunta antes**: na tela de autorização (2.2), ou nesta caixa, que a tecla `i`
+abre e que só identifica. `y` identifica e `n` pula: a ponte fica de fora e não é tocada.
 Enquanto isso, a placa só com a porta nativa aparece como `ESP32-??  unknown chip`. Depois da
 identificação, a ponte entra na árvore da placa certa (imagem 2.1).
 
-### 2.3 Executando
+### 2.4 Executando
 
 ![executando](manual/img/c6_both_running.svg)
 
 - As linhas aparecem conforme os testes terminam, cada uma com a duração à direita.
 - **`waiting for COM11 to come back…`**: ao resetar o chip pela ponte, a USB nativa some e volta
   (seção 5). O testador espera ela reaparecer, procurando pelo número de série, e então a testa.
+- Durante a carga, a linha `ram-image` mostra uma barra com os KiB enviados, a velocidade (o baud da
+  ponte, ou `native USB`) e os segundos; depois, `waiting for the test firmware…` até o firmware
+  responder.
+
+  ![carga na RAM](manual/img/c6_load_running.svg)
 - `q` cancela: a placa recebe o reset de volta ao firmware e a tela volta à lista.
 
-### 2.4 Relatório
+### 2.5 Relatório
 
 ![relatório](manual/img/c6_both_report.svg)
 
@@ -153,7 +183,7 @@ As suítes:
   reset final e voltou ao firmware dela.
 - `↑↓`, `PgUp/PgDn` e `Home/End` rolam quando o relatório não cabe na tela.
 
-### 2.5 Ficha da placa (aba Board)
+### 2.6 Ficha da placa (aba Board)
 
 ![ficha da placa](manual/img/c6_both_board.svg)
 
@@ -336,21 +366,24 @@ Três coisas do hardware explicam o que você vê na tela:
 
 ## 6. Garantias: a placa sai como entrou
 
-A v0.1 **só lê**. O testador fala com o **bootloader gravado em máscara na ROM** do chip. Ele vem
-de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
+Sem a sua autorização, o testador **só lê**. Ele fala com o **bootloader gravado em máscara na
+ROM** do chip, que vem de fábrica, não pode ser apagado e responde mesmo com a flash vazia. Com
+ela (`enter` na tela 2.2, ou `--yes`), ele também carrega o firmware de teste **na RAM**, por
+essa mesma ROM; o reset do fim o apaga.
 
 | O testador faz | Por quê | Fica na placa? |
 |---|---|---|
 | Mexe nas linhas DTR/RTS (EN e GPIO0/GPIO9) | entrar no bootloader e voltar | não |
 | Lê registradores, eFuses, ID da flash | os testes | não |
 | Escreve registradores do controlador SPI e parâmetros da flash na RAM do ROM | ler o ID JEDEC | não: o reset final apaga tudo |
-| **Nunca:** grava flash, grava eFuse, carrega código na RAM, muda o baud | — | — |
+| Carrega o firmware de teste na RAM, a 460 800 baud pela ponte (só com a sua autorização) | os testes na placa | não: o reset final apaga a RAM |
+| **Nunca:** grava flash, grava eFuse | — | — |
 
 - **No fim**, cada sessão termina com um hard reset. A placa volta a rodar o firmware que tinha,
   e o relatório confirma com `✓ board back to its app`.
 - **O "nunca" é garantido no código:** um teste (`host/tests/rom_operations.rs`) falha o build se
   alguém chamar uma função de escrita do espflash.
-- **Detalhes:** ADR-003 e ADR-009.
+- **Detalhes:** ADR-003, ADR-009 e ADR-012.
 
 ---
 
@@ -376,7 +409,8 @@ de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
 
 | Tela | Teclas |
 |---|---|
-| Lista | `↑↓` escolhe · `enter` testa · `i` identifica pontes · `q`/`Esc` sai |
+| Lista | `↑↓` escolhe · `enter` autoriza e testa · `i` identifica pontes · `q`/`Esc` sai |
+| Autorizar | `enter` ROM + RAM · `n` ROM only · `s` pula as pontes · `Esc` volta · `Ctrl+C` sai |
 | Identificar | `y` identifica · `n` pula |
 | Executando | `↑↓ PgUp PgDn Home End` rolam · `q`/`Esc`/`Ctrl+C` cancela |
 | Resultado | `tab` Report/Board · `↑↓ PgUp PgDn Home End` rolam · `enter` volta · `q` sai |
@@ -385,12 +419,13 @@ de fábrica, não pode ser apagado e responde mesmo com a flash vazia.
 
 | Opção | Faz |
 |---|---|
-| (nenhuma) | abre a TUI |
+| (nenhuma) | abre a TUI; aceita `--firmware-dir` |
 | `--no-tui` | relatório em texto no stdout, progresso no stderr |
 | `--json` | relatório JSON (spec `report-json.md`); implica `--no-tui` |
 | `--port X` | testa só a porta X (nome, número de série ou MAC); exige `--no-tui` ou `--json` |
 | `--yes` | autoriza carregar o firmware de teste na RAM da placa (nada vai para a flash); sem ele, `load/ram-image` sai SKIP. Exige `--no-tui` ou `--json` |
-| `--firmware-dir DIR` | pasta com os builds do firmware de teste (`build-<chip>`); sem ela, vale a variável `DKT_FIRMWARE_DIR` |
+| `--no-flash-write` | com `--yes`: só RAM, a flash fica intocada (o teste de um setor em branco sai SKIP) |
+| `--firmware-dir DIR` | pasta com os builds do firmware de teste (`build-<chip>`); sem ela, vale a variável `DKT_FIRMWARE_DIR`. Vale também para a TUI |
 | `--help`, `--version` | ajuda e versão |
 
 **Códigos de saída:** `0` ok · `1` algum FAIL · `2` não testou (stdout vazio).

@@ -13,6 +13,7 @@
 //! |-----------------------|-------------------------------|-----------------------------------------|
 //! | `<name>_confirm.svg`  | no `--port`, bridges to ask   | the list with the "Identify bridges" box |
 //! | `<name>_list.svg`     | no `--port`                   | the list after the identification       |
+//! | `<name>_consent.svg`  | no `--port`, a report         | the list with the consent box (`enter`) |
 //! | `<name>_running.svg`  | no `--port`, a report         | mid-run (see below)                     |
 //! | `<name>_report.svg`   | no `--port`, a report         | `Done`, Report tab                      |
 //! | `<name>_board.svg`    | no `--port`, a report         | `Done`, Board tab                       |
@@ -20,14 +21,20 @@
 //! | `<name>_json.svg`     | `--port` and a report         | `devkit-tester --json --port X`, the line wrapped as a terminal does |
 //!
 //! The running screen is the replay of the report's tests in the runner's order (primary port,
-//! the board suites, then the other ports), stopped where a user would have looked: at the wait
+//! the board suites, then the other ports), stopped where a user would have looked: in the RAM
+//! load, its bar at 60 %, when the run loaded the test image; else at the wait
 //! for the native port to come back (`waiting for COM11…`) when the board has one, else on the
 //! first `fail` (in flight), else on the last suite test (in flight).
 //!
 //! A screen is as tall as its content (no scrolling), at most [`MAX_ROWS`] rows; a longer one
 //! keeps the app's own `↓ N more` footer, a longer transcript ends in a `…` line. The
-//! confirmation box is the exception: it is drawn on the 80×24 terminal the app assumes, since
-//! it is centred over the list.
+//! confirmation and consent boxes are the exception: they are drawn on the 80×24 terminal the
+//! app assumes, since they are centred over the list.
+//!
+//! The identification goes through `i` and its own box, as a user who looks at the list first
+//! would; the consent box then shows the folder [`FIRMWARE_DIR`] (the repository's, as in the
+//! manual's commands), and the key is the one the recorded run had: `enter` when the image was
+//! loaded, `n` when `load/ram-image` says it needed a confirmation.
 
 mod session;
 pub mod svg;
@@ -50,17 +57,21 @@ use super::cli::{
     board_of_identified, failure_lines, identifying_message, identifying_port_message, native_mac,
     pick_only_board, report_lines, select_port, testing_message,
 };
-use super::{Action, App, Areas, DEFAULT_SIZE, PAGE_WIDTH, draw, gray};
+use super::{Action, App, Areas, DEFAULT_SIZE, PAGE_WIDTH, SPINNER_STEP, draw, gray};
 use crate::report::json::to_json_line;
-use crate::report::{Report, State, Suite};
+use crate::report::{Report, State, Suite, TestResult};
 use crate::runner::worker::Event;
-use crate::runner::{self, Board, Identified, UART_BRIDGE, USB_SERIAL_JTAG};
+use crate::runner::{self, Board, Identified, Loading, UART_BRIDGE, USB_SERIAL_JTAG};
 use crate::transport::{Mac, PortClass, PortDesc, classify};
 
 /// The screen names, as in the file names `<session>_<screen>.svg`.
-pub const SCREENS: [&str; 7] = [
-    "confirm", "list", "running", "report", "board", "text", "json",
+pub const SCREENS: [&str; 8] = [
+    "confirm", "list", "consent", "running", "report", "board", "text", "json",
 ];
+
+/// The folder of the test images on the consent screen: `--firmware-dir firmware`, as in the
+/// manual's commands from the repository's root.
+pub const FIRMWARE_DIR: &str = "firmware";
 
 /// Width of every image, in columns (the TUI's page).
 pub const COLUMNS: u16 = PAGE_WIDTH;
@@ -178,10 +189,10 @@ fn tui_screens(
     report: Option<&Report>,
 ) -> Result<Vec<(&'static str, Buffer)>, SessionError> {
     let mut shots = Vec::new();
-    let mut app = App::new();
+    let mut app = App::new().with_firmware_dir(Some(FIRMWARE_DIR.into()));
     app.on_event(Event::Boards(runner::pre_group(ports)));
     if !app.never_asked().is_empty() {
-        app.on_key(press(KeyCode::Enter));
+        app.on_key(press(KeyCode::Char('i')));
         // The box is centred over the list: drawn on the classic terminal the app assumes,
         // as a user first sees it (a screen cut to the list would hide the list under it).
         let (columns, rows) = DEFAULT_SIZE;
@@ -211,11 +222,29 @@ fn tui_screens(
         return Ok(shots);
     }
     app.selected = Some(mac);
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    app.on_key(press(KeyCode::Enter));
+    let (columns, rows) = DEFAULT_SIZE;
+    app.resize(columns, rows);
+    shots.push(("consent", render(&app, columns, rows)?));
+    let not_confirmed = report.tests().iter().any(|test| {
+        test.id == runner::RAM_IMAGE
+            && test.outcome.reason().map(|reason| reason.as_str())
+                == Some(runner::onboard::SKIP_NOT_CONFIRMED)
+    });
+    let key = if not_confirmed {
+        KeyCode::Char('n')
+    } else {
+        KeyCode::Enter
+    };
+    let Action::Run(board, _) = app.on_key(press(key)) else {
         return Ok(shots);
     };
-    for event in running_events(&board, report) {
+    let (events, ticks) = running_events(&board, report);
+    for event in events {
         app.on_event(event);
+    }
+    for _ in 0..ticks {
+        app.tick();
     }
     shots.push(("running", shot(&mut app)?));
     app.on_event(Event::RunFinished(report.clone()));
@@ -225,8 +254,9 @@ fn tui_screens(
     Ok(shots)
 }
 
-/// The events of the run up to the moment the running screen shows (module docs).
-fn running_events(board: &Board, report: &Report) -> Vec<Event> {
+/// The events of the run up to the moment the running screen shows (module docs), and how many
+/// spinner ticks pass after them (the seconds of the load bar).
+fn running_events(board: &Board, report: &Report) -> (Vec<Event>, usize) {
     let primary = match classify(board.primary()) {
         PortClass::Native => USB_SERIAL_JTAG,
         _ => UART_BRIDGE,
@@ -253,6 +283,14 @@ fn running_events(board: &Board, report: &Report) -> Vec<Event> {
 
     let mut events = Vec::new();
     for test in order {
+        if let Some((loading, ms)) = loaded(board, test) {
+            // The load is what a user watches: the bar at 60 %, 60 % of its time in.
+            events.push(Event::TestStarted(test.id));
+            events.push(Event::Loading(loading));
+            let step = u64::try_from(SPINNER_STEP.as_millis()).unwrap_or(1).max(1);
+            let ticks = usize::try_from(ms * LOAD_SHOWN / 100 / step).unwrap_or(0);
+            return (events, ticks);
+        }
         if let Some(port) = native
             && test.id == USB_SERIAL_JTAG
         {
@@ -270,7 +308,33 @@ fn running_events(board: &Board, report: &Report) -> Vec<Event> {
         }
         events.push(Event::TestFinished(test.clone()));
     }
-    events
+    (events, 0)
+}
+
+/// Percent of the load the running screen shows.
+const LOAD_SHOWN: u64 = 60;
+
+/// Wire speed of the load on a bridge, as the runner uses it (`runner::onboard`).
+const LOAD_BAUD: u32 = 460_800;
+
+/// A `load/ram-image` that passed (`<bytes> bytes in <ms> ms, …`): the bar at [`LOAD_SHOWN`] %,
+/// and the load's milliseconds.
+fn loaded(board: &Board, test: &TestResult) -> Option<(Loading, u64)> {
+    if test.id != runner::RAM_IMAGE || test.outcome.state() != State::Pass {
+        return None;
+    }
+    let read = test.outcome.read()?.as_str();
+    let (bytes, rest) = read.split_once(" bytes in ")?;
+    let (ms, _) = rest.split_once(" ms")?;
+    let total: u64 = bytes.parse().ok()?;
+    let ms: u64 = ms.parse().ok()?;
+    let baud = (classify(board.primary()) != PortClass::Native).then_some(LOAD_BAUD);
+    let loading = Loading {
+        sent: total * LOAD_SHOWN / 100,
+        total,
+        baud,
+    };
+    Some((loading, ms))
 }
 
 /// What a terminal shows for `devkit-tester --no-tui` (or `--json`) with the session's options.

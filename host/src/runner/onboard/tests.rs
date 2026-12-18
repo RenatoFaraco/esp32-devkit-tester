@@ -7,13 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 use crate::image::testing::FirmwareDir;
+use crate::probe::LoadProgress;
 use crate::probe::fake::{ConsoleStep, FakeProbe, Step};
 use crate::probe::protocol::{Item, encode};
 use crate::probe::{Probe, ProbeError};
 use crate::report::Suite;
 use crate::report::{BoardInfo, HardReset, Report, Run, State, TestResult};
 use crate::runner::firmware::{self, FIRMWARE_TESTS};
-use crate::runner::{Clock, Progress};
+use crate::runner::{Clock, Loading, Progress};
 use crate::transport::PortDesc;
 
 const MAC: &str = "e8:f6:0a:f7:ff:d4";
@@ -59,6 +60,7 @@ fn log(text: &str) -> ConsoleStep {
 fn confirmed(dir: &Path) -> OnBoard {
     OnBoard::Confirmed {
         firmware_dir: Some(dir.to_owned()),
+        flash_write: true,
     }
 }
 
@@ -120,6 +122,7 @@ fn run_plan(
             revision,
             psram: Some(None),
             flash_id,
+            native: false,
         },
         plan,
     );
@@ -167,8 +170,50 @@ fn loads_greets_and_passes() {
     assert_eq!(probe.loaded(), Some("build-esp32c6"));
     assert_eq!(probe.written(), run_line(None));
     assert!(String::from_utf8_lossy(probe.written()).contains("flash-sector=none"));
-    assert_eq!(progress[0], Progress::Started(RAM_IMAGE));
-    assert_eq!(progress.len(), 2);
+    // Started, the load's progress (the whole ELF in one block, capped at what goes to RAM),
+    // the wait for the hello, the outcome.
+    assert_eq!(
+        progress[..3],
+        [
+            Progress::Started(RAM_IMAGE),
+            Progress::Loading(Loading {
+                sent: 24,
+                total: 24,
+                baud: Some(460_800)
+            }),
+            Progress::AwaitingFirmware,
+        ]
+    );
+    assert!(matches!(&progress[3], Progress::Finished(test) if test.id == RAM_IMAGE));
+    assert_eq!(progress.len(), 4);
+}
+
+fn block(blocks_sent: usize) -> LoadProgress {
+    LoadProgress {
+        section: 1,
+        block: blocks_sent,
+        blocks: 100,
+        blocks_sent,
+        block_size: 10,
+    }
+}
+
+#[test]
+fn the_load_is_shown_once_per_percent_and_a_retry_starts_over_at_115200() {
+    // 2000 bytes in blocks of 10: 200 blocks, one event every 2 blocks.
+    let mut meter = Meter::new(2000, Some(LOAD_BAUD));
+    let shown: Vec<Loading> = (1..=200).filter_map(|n| meter.step(&block(n))).collect();
+    assert_eq!(shown.len(), 101);
+    assert_eq!(shown[0].sent, 10);
+    assert_eq!(shown.last().map(|l| l.sent), Some(2000));
+    assert!(shown.windows(2).all(|pair| pair[0].sent < pair[1].sent));
+    // The probe retries at the ROM's speed: the count starts over and the bar says so.
+    let retry = meter.step(&block(3)).unwrap();
+    assert_eq!((retry.sent, retry.baud), (30, Some(115_200)));
+    // The native port has no baud, and a last block past the end is capped.
+    let mut native = Meter::new(25, None);
+    let last = native.step(&block(3)).unwrap();
+    assert_eq!((last.sent, last.total, last.baud), (25, 25, None));
 }
 
 #[test]
@@ -210,7 +255,10 @@ fn nothing_is_loaded_when_no_image_can_be_chosen() {
             "not run: rom/revision failed".to_owned(),
         ),
         (
-            OnBoard::Confirmed { firmware_dir: None },
+            OnBoard::Confirmed {
+                firmware_dir: None,
+                flash_write: true,
+            },
             v0_2(),
             State::Fail,
             FAIL_NO_FIRMWARE_DIR.to_owned(),
@@ -714,4 +762,61 @@ fn the_current_image_has_none_of_the_firmware_s_suites() {
         );
     }
     assert!(firmware::FIRMWARE_SUITES.is_empty());
+}
+
+#[test]
+fn ram_only_says_why_the_sector_test_did_not_write() {
+    let dir = image_dir();
+    let flash = |name: &str, state: &str, extra: (&str, &str)| {
+        rec(
+            "test",
+            &[
+                ("suite", "flash"),
+                ("name", name),
+                ("state", state),
+                ("ms", "1"),
+                extra,
+            ],
+        )
+    };
+    let probe = fake("esp32c6").with_console_script([
+        hello(VERSION),
+        ConsoleStep::AwaitWrite,
+        rec(
+            "begin",
+            &[
+                ("suite", "flash"),
+                ("tests", "jedec-from-app,read-crosscheck,blank-sector-write"),
+            ],
+        ),
+        flash("jedec-from-app", "pass", ("read", "0x684018")),
+        flash(
+            "read-crosscheck",
+            "pass",
+            ("read", "3f1c0d8e2b7a4c59a1e0f6d2c8b9e4a7"),
+        ),
+        flash("blank-sector-write", "skip", ("msg", "no sector")),
+        rec(
+            "end",
+            &[
+                ("suite", "flash"),
+                ("pass", "2"),
+                ("fail", "0"),
+                ("skip", "1"),
+            ],
+        ),
+        rec("done", &[("pass", "2"), ("fail", "0"), ("skip", "1")]),
+    ]);
+    let ram_only = OnBoard::Confirmed {
+        firmware_dir: Some(dir.path().to_owned()),
+        flash_write: false,
+    };
+    let plan = firmware::plan(&[Suite::Flash]);
+    let (report, probe, _) = run_plan(probe, &ram_only, v0_2(), &plan);
+    assert_eq!(
+        outcome_of(&report, "flash/blank-sector-write"),
+        (State::Skip, Some(FLASH_WRITE_OFF.to_owned()))
+    );
+    assert_eq!(outcome_of(&report, "flash/jedec-from-app").0, State::Pass);
+    assert!(String::from_utf8_lossy(probe.written()).contains("flash-sector=none"));
 }

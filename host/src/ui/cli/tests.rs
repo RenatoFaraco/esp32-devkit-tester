@@ -77,6 +77,22 @@ where
     P: FnMut(&PortDesc) -> Box<dyn Probe> + Send + 'static,
     E: FnMut() -> Vec<PortDesc> + Send + 'static,
 {
+    execute_as(options, ports, probes, enumerate, interrupted, false)
+}
+
+/// [`execute_with`], with stderr a terminal or not (the progress line).
+fn execute_as<P, E>(
+    options: RunOptions,
+    ports: Vec<PortDesc>,
+    probes: P,
+    enumerate: E,
+    interrupted: &AtomicBool,
+    stderr_terminal: bool,
+) -> Ran
+where
+    P: FnMut(&PortDesc) -> Box<dyn Probe> + Send + 'static,
+    E: FnMut() -> Vec<PortDesc> + Send + 'static,
+{
     let (tx, events) = mpsc::channel();
     let worker = Worker::spawn(probes, TestTime::default(), enumerate, tx).unwrap();
     let session = Session {
@@ -85,6 +101,8 @@ where
         events: &events,
         interrupted,
         stderr_unicode: true,
+        stderr_terminal,
+        status: Cell::new(0),
         prepare_colors: false,
     };
     let mut stdout = Vec::new();
@@ -133,7 +151,17 @@ fn bench_probes() -> impl FnMut(&PortDesc) -> Box<dyn Probe> + Send + 'static {
 
 #[test]
 fn parses_flags_and_port_forms() {
-    assert_eq!(parse_args(args(&[])), Ok(Command::Tui));
+    assert_eq!(
+        parse_args(args(&[])),
+        Ok(Command::Tui { firmware_dir: None })
+    );
+    // The TUI takes the folder of the images; its consent screen asks the rest.
+    assert_eq!(
+        parse_args(args(&["--firmware-dir", "fw"])),
+        Ok(Command::Tui {
+            firmware_dir: Some(PathBuf::from("fw"))
+        })
+    );
     assert_eq!(parse_args(args(&["--help"])), Ok(Command::Help));
     assert_eq!(parse_args(args(&["-h"])), Ok(Command::Help));
     assert_eq!(parse_args(args(&["--version"])), Ok(Command::Version));
@@ -221,7 +249,8 @@ fn yes_and_firmware_dir_are_for_runs_without_the_tui() {
     assert_eq!(
         confirmed.on_board(),
         OnBoard::Confirmed {
-            firmware_dir: folder("C:\\my fw")
+            firmware_dir: folder("C:\\my fw"),
+            flash_write: true,
         }
     );
 
@@ -243,9 +272,35 @@ fn yes_and_firmware_dir_are_for_runs_without_the_tui() {
         parse_args(args(&["--yes"])),
         Err(UsageError("--yes needs --no-tui or --json".to_owned()))
     );
+
+    // RAM only: --no-flash-write narrows the consent, and alone it gives none.
+    let ram_only = run(&[
+        "--no-tui",
+        "--yes",
+        "--no-flash-write",
+        "--firmware-dir",
+        "fw",
+    ]);
+    assert_eq!(
+        ram_only.on_board(),
+        OnBoard::Confirmed {
+            firmware_dir: folder("fw"),
+            flash_write: false,
+        }
+    );
+    assert_eq!(
+        run(&["--json", "--no-flash-write"]).on_board(),
+        OnBoard::NotConfirmed
+    );
+    assert_eq!(
+        parse_args(args(&["--no-flash-write"])),
+        Err(UsageError(
+            "--no-flash-write needs --no-tui or --json".to_owned()
+        ))
+    );
+    assert!(parse_args(args(&["--no-tui", "--no-flash-write=yes"])).is_err());
     for bad in [
-        &["--firmware-dir", "fw"][..],
-        &["--no-tui", "--firmware-dir"],
+        &["--no-tui", "--firmware-dir"][..],
         &["--no-tui", "--firmware-dir="],
         &["--no-tui", "--firmware-dir", "a", "--firmware-dir", "b"],
         &["--no-tui", "--yes=no"],
@@ -702,7 +757,7 @@ fn wsl1_is_refused_before_any_port_is_opened() {
     let mut stderr = Vec::new();
     assert_eq!(
         launch(
-            &Command::Tui,
+            &Command::Tui { firmware_dir: None },
             Platform::Wsl(Wsl::V1),
             &mut stderr,
             &mut |_| 0
@@ -711,7 +766,7 @@ fn wsl1_is_refused_before_any_port_is_opened() {
     );
     assert_eq!(
         launch(
-            &Command::Tui,
+            &Command::Tui { firmware_dir: None },
             Platform::Wsl(Wsl::V2),
             &mut stderr,
             &mut |_| 7
@@ -976,4 +1031,99 @@ fn text_fits_80_columns() {
     {
         assert!(line.chars().count() <= 60, "{line}");
     }
+}
+
+#[test]
+fn without_yes_the_load_is_a_skip_and_the_exit_code_0() {
+    let never = AtomicBool::new(false);
+    let log = Log::default();
+    let ran = execute_with(
+        json(),
+        vec![ch343("COM13"), c6_native()],
+        c6_probes(&log, None),
+        c6_enumerate(),
+        &never,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let value: Value = serde_json::from_str(&ran.stdout).unwrap();
+    let load = &value["tests"][11];
+    assert_eq!(
+        (&load["name"], &load["state"]),
+        (&Value::from("ram-image"), &Value::from("skip"))
+    );
+    assert_eq!(load["reason"], "needs confirmation (TUI) or --yes");
+}
+
+#[test]
+fn a_terminal_gets_a_progress_line_erased_before_the_end() {
+    let never = AtomicBool::new(false);
+    let log = Log::default();
+    let ran = execute_as(
+        json(),
+        vec![ch343("COM13"), c6_native()],
+        c6_probes(&log, None),
+        c6_enumerate(),
+        &never,
+        true,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("\r  rom/chip-identity…"),
+        "{:?}",
+        ran.stderr
+    );
+    // The last thing on stderr erases the line: nothing is left half drawn.
+    let tail = ran.stderr.rsplit('\n').next().unwrap();
+    assert!(
+        tail.ends_with('\r') && tail.rsplit('\r').nth(1).unwrap().trim().is_empty(),
+        "{tail:?}"
+    );
+    // The document itself never gets a progress byte.
+    assert!(!ran.stdout.contains('\r'));
+}
+
+fn loading(sent: u64, baud: Option<u32>) -> Loading {
+    Loading {
+        sent,
+        total: 148_371,
+        baud,
+    }
+}
+
+#[test]
+fn the_load_line_in_ascii_and_in_unicode() {
+    assert_eq!(
+        load_status(RAM_IMAGE, loading(90_112, Some(460_800)), 2_150, true),
+        "  load/ram-image  [█████████████░░░░░░░░░]  88 / 145 KiB · 460800 baud · 2.1 s"
+    );
+    assert_eq!(
+        load_status(RAM_IMAGE, loading(148_371, None), 980, false),
+        "  load/ram-image  [######################]  145 / 145 KiB, native USB, 0.9 s"
+    );
+    let empty = load_status(RAM_IMAGE, loading(0, Some(115_200)), 0, false);
+    assert!(empty.starts_with("  load/ram-image  [----------------------]  0 / 145 KiB"));
+    assert!(empty.chars().count() <= STATUS_WIDTH);
+}
+
+#[test]
+fn the_status_follows_the_run() {
+    let t0 = Instant::now();
+    let later = t0 + Duration::from_millis(1_500);
+    let mut status = Status::default();
+    assert_eq!(status.text(t0, false), None);
+    status.update(Event::TestStarted(crate::runner::CHIP_IDENTITY), t0);
+    assert_eq!(
+        status.text(t0, false).as_deref(),
+        Some("  rom/chip-identity...")
+    );
+    status.update(Event::TestStarted(RAM_IMAGE), t0);
+    status.update(Event::Loading(loading(1_024, Some(460_800))), t0);
+    status.update(Event::Loading(loading(74_000, Some(460_800))), later);
+    let line = status.text(later, false).unwrap();
+    assert!(line.ends_with("72 / 145 KiB, 460800 baud, 1.5 s"), "{line}");
+    status.update(Event::AwaitingFirmware, later);
+    assert_eq!(
+        status.text(later, true).as_deref(),
+        Some("  load/ram-image  waiting for the test firmware…")
+    );
 }

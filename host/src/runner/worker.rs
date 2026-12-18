@@ -30,7 +30,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::group::{Board, Grouping, Identified, identify, run_board};
-use super::{Clock, OnBoard, Progress, Sleeper, SystemClock};
+use super::{Clock, Loading, OnBoard, Progress, Sleeper, SystemClock};
 use crate::chips::{Chip, ChipIdentity};
 use crate::probe::{
     EmbeddedMem, EspflashProbe, FlashId, LoadProgress, LoadStats, Probe, ProbeError, RamImage,
@@ -66,6 +66,10 @@ pub enum Event {
         /// The port as enumerated before the reset.
         port: PortDesc,
     },
+    /// The test image is going to the board's RAM.
+    Loading(Loading),
+    /// The test image runs; the run waits for it to answer.
+    AwaitingFirmware,
     /// The [`Job::Run`] is over: the complete report.
     RunFinished(Report),
     /// The [`Job::Run`] was cancelled; the board got its hard reset attempt, and this is how it
@@ -79,6 +83,8 @@ impl From<Progress> for Event {
             Progress::Started(id) => Event::TestStarted(id),
             Progress::Finished(test) => Event::TestFinished(test),
             Progress::Waiting { port } => Event::Waiting { port },
+            Progress::Loading(loading) => Event::Loading(loading),
+            Progress::AwaitingFirmware => Event::AwaitingFirmware,
         }
     }
 }

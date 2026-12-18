@@ -338,6 +338,8 @@ pub struct Capture {
     pub port: Option<String>,
     /// `false` for `--no-run`: the enumeration and the identification only.
     pub run: bool,
+    /// `--yes`: the run loads the test image, as `devkit-tester --yes` (the user's consent).
+    pub on_board: runner::OnBoard,
 }
 
 /// The board access a recording uses, injected so tests record from fake probes.
@@ -394,7 +396,7 @@ pub fn capture(
             let report = runner::run_board(
                 probe,
                 &board,
-                &runner::OnBoard::NotConfirmed,
+                &options.on_board,
                 clock,
                 sleeper,
                 enumerate,

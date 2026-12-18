@@ -7,13 +7,19 @@
 //! [`App`] holds the screen and the session's knowledge (ports, identified bridges, chips seen
 //! in runs). [`App::on_key`] and [`App::on_event`] only change that state; what must happen
 //! outside comes back as an [`Action`] for the loop to carry out. Screens:
-//! `List` → `ConfirmIdentify` → `Identifying` → `List` → `Running` → `Done` → `List`.
+//! `List` → `Consent` → (`Identifying` →) `Running` → `Done` → `List`, and `List` →
+//! `ConfirmIdentify` → `Identifying` → `List` for `i`.
 //! - `List`: the boards found by enumeration, live (hot-plug never opens a port, ADR-008 §3),
 //!   then the bridges not identified yet and the "other" ports that are never tested (unknown
 //!   devices, JTAG channels, an app's own USB on the OTG controller), each with its reason.
-//!   `enter` tests the selected board (the only one needs no picking); if there are bridges
-//!   nobody was asked about yet, it asks first (ADR-008 §4). `i` asks again for every bridge
-//!   that is still not identified.
+//!   `enter` asks for the consent to test the selected board (the only one needs no picking);
+//!   `i` asks to identify every bridge that is still not identified, and only that.
+//! - `Consent` ([`consent`], PRD v0.2 H3): before any port is opened, what the run will do and
+//!   how far it may go: `enter` everything offered, `r` RAM only (when the plan writes the
+//!   flash), `n` ROM only, `Esc` back. Bridges nobody was asked about are identified first as
+//!   part of the same choice (ADR-008 §4), and `s` leaves them out; the run then starts on its
+//!   own when the identification settles on one board. The consent is for this run and this
+//!   board only: it is never kept.
 //! - `Running`: `q`/`Esc`/`Ctrl+C` ask to cancel (the board still gets its hard reset); a
 //!   second `Ctrl+C` while cancelling quits at once.
 //! - `Done`: `tab` switches between the **Report** (what passed or failed) and the **Board**
@@ -34,6 +40,7 @@
 //! event channel with `try_recv` and redraws from state: the UI never waits on a board.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -48,16 +55,19 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 
 use crate::chips::Chip;
 use crate::report::{Report, SafeText, TestId, TestResult};
+use crate::runner::firmware::{BLANK_SECTOR_WRITE, FIRMWARE_SUITES};
 use crate::runner::watch::Watcher;
 use crate::runner::worker::{Event, Job, Worker, silence_shielded_panics};
-use crate::runner::{self, Board, Grouping, Identified, OnBoard};
+use crate::runner::{self, Board, Grouping, Identified, Loading, OnBoard};
 use crate::transport::{self, Mac, PortClass, PortDesc};
 
 mod board_view;
 pub mod cli;
+mod consent;
 pub mod manual;
 mod report_view;
 
+use consent::{Consent, Offer, Pending};
 use report_view::{Scroll, ScrollState};
 
 /// Shown in the middle of the list when no port of interest is connected.
@@ -100,8 +110,8 @@ pub enum Action {
     Quit,
     /// Open these bridges once to read their MAC (the user confirmed).
     Identify(Vec<PortDesc>),
-    /// Test this board.
-    Run(Board),
+    /// Test this board, as far as the user allowed.
+    Run(Board, OnBoard),
     /// Ask the job in hand to stop.
     Cancel,
     /// Nothing to do.
@@ -127,6 +137,10 @@ pub struct App {
     board_scroll: ScrollState,
     /// Terminal size (columns, rows) as last drawn; the scroll keys clamp against it.
     size: (u16, u16),
+    /// Folder of the test images (`--firmware-dir`, `DKT_FIRMWARE_DIR`); none: ROM only.
+    firmware_dir: Option<PathBuf>,
+    /// This release's plan has `flash/blank-sector-write` (the consent offers `r`).
+    flash_test: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,10 +149,13 @@ enum Screen {
     ConfirmIdentify {
         ports: Vec<PortDesc>,
     },
+    Consent(Consent),
     Identifying {
         ports: Vec<PortDesc>,
         done: Vec<PortDesc>,
         cancelling: bool,
+        /// The run the consent screen chose, once the identification is over.
+        then: Option<Pending>,
     },
     Running(Live),
     Done {
@@ -193,6 +210,10 @@ struct Live {
     current: Option<TestId>,
     waiting: Option<PortDesc>,
     cancelling: bool,
+    /// How far the RAM load is, and the spinner tick it started at (for its seconds).
+    loading: Option<(Loading, usize)>,
+    /// The image is in RAM; the run waits for its `hello`.
+    awaiting: bool,
 }
 
 impl Live {
@@ -205,6 +226,8 @@ impl Live {
             current: None,
             waiting: None,
             cancelling: false,
+            loading: None,
+            awaiting: false,
         }
     }
 }
@@ -229,6 +252,32 @@ impl App {
             scroll: ScrollState::top(),
             board_scroll: ScrollState::top(),
             size: DEFAULT_SIZE,
+            firmware_dir: None,
+            flash_test: runner::firmware::plan(FIRMWARE_SUITES)
+                .iter()
+                .any(|test| test.id == BLANK_SECTOR_WRITE),
+        }
+    }
+
+    /// The same start screen, with the folder of the test images (none: the consent offers
+    /// the ROM only).
+    #[must_use]
+    pub fn with_firmware_dir(mut self, firmware_dir: Option<PathBuf>) -> Self {
+        self.firmware_dir = firmware_dir;
+        self
+    }
+
+    /// As if this release's plan wrote the flash (the consent screen with `r`, PRD mockup).
+    #[cfg(test)]
+    fn with_flash_test(mut self) -> Self {
+        self.flash_test = true;
+        self
+    }
+
+    fn offer(&self) -> Offer<'_> {
+        Offer {
+            firmware_dir: self.firmware_dir.as_deref(),
+            flash_test: self.flash_test,
         }
     }
 
@@ -248,7 +297,7 @@ impl App {
     fn report_body(&self, width: u16) -> Option<(Vec<Line<'static>>, Vec<Line<'static>>)> {
         match &self.screen {
             Screen::Running(live) => Some((
-                report_view::running_lines(live, self.spinner(), width),
+                report_view::running_lines(live, self.spinner(), self.tick, width),
                 Vec::new(),
             )),
             Screen::Done { board, report, tab } => {
@@ -378,6 +427,7 @@ impl App {
                         ports: ports.clone(),
                         done: Vec::new(),
                         cancelling: false,
+                        then: None,
                     };
                     Action::Identify(ports)
                 }
@@ -393,6 +443,11 @@ impl App {
                 }
                 _ => Action::None,
             },
+            Screen::Consent(_) if ctrl_c => Action::Quit,
+            Screen::Consent(consent) => {
+                let consent = consent.clone();
+                self.consent_key(consent, key.code)
+            }
             Screen::Identifying { cancelling, .. } => cancel_key(cancelling, leave, ctrl_c),
             Screen::Running(live) => cancel_key(&mut live.cancelling, leave, ctrl_c),
             Screen::Done { .. } if ctrl_c || key.code == KeyCode::Char('q') => Action::Quit,
@@ -427,21 +482,19 @@ impl App {
                 Action::None
             }
             KeyCode::Enter => {
-                let ask = self.never_asked();
-                if !ask.is_empty() {
-                    self.screen = Screen::ConfirmIdentify { ports: ask };
-                    return Action::None;
-                }
-                let Some(board) = self
+                let identify = self.never_asked();
+                let board = self
                     .selected_index(&boards)
                     .and_then(|index| boards.get(index))
-                else {
+                    .cloned();
+                if board.is_none() && identify.is_empty() {
                     return Action::None;
-                };
-                self.selected = Some(board.mac());
-                self.screen = Screen::Running(Live::new(board.clone()));
-                self.scroll = ScrollState::following();
-                Action::Run(board.clone())
+                }
+                if let Some(board) = &board {
+                    self.selected = Some(board.mac());
+                }
+                self.screen = Screen::Consent(Consent { board, identify });
+                Action::None
             }
             KeyCode::Char('i') => {
                 let ports: Vec<PortDesc> = self
@@ -458,9 +511,81 @@ impl App {
         }
     }
 
+    /// A key on the consent screen: a choice runs the board (after the identification it
+    /// includes), `s` leaves the bridges out, `Esc`/`q` goes back.
+    fn consent_key(&mut self, consent: Consent, code: KeyCode) -> Action {
+        let key = match code {
+            KeyCode::Enter => '\n',
+            KeyCode::Char(key) => key.to_ascii_lowercase(),
+            KeyCode::Esc => 'q',
+            _ => return Action::None,
+        };
+        match key {
+            'q' => {
+                self.screen = Screen::List;
+                return Action::None;
+            }
+            's' if !consent.identify.is_empty() => {
+                for port in consent.identify {
+                    if !self.declined.contains(&port) {
+                        self.declined.push(port);
+                    }
+                }
+                self.screen = match consent.board {
+                    Some(board) => Screen::Consent(Consent {
+                        board: Some(board),
+                        identify: Vec::new(),
+                    }),
+                    None => Screen::List,
+                };
+                return Action::None;
+            }
+            _ => {}
+        }
+        let Some(on_board) = self.offer().choice(key) else {
+            return Action::None;
+        };
+        if consent.identify.is_empty() {
+            return match consent.board {
+                Some(board) => self.start(board, on_board),
+                None => Action::None,
+            };
+        }
+        self.screen = Screen::Identifying {
+            ports: consent.identify.clone(),
+            done: Vec::new(),
+            cancelling: false,
+            then: Some(Pending {
+                board: consent.board.as_ref().map(Board::mac),
+                on_board,
+            }),
+        };
+        Action::Identify(consent.identify)
+    }
+
+    /// Starts the run of `board`.
+    fn start(&mut self, board: Board, on_board: OnBoard) -> Action {
+        self.selected = Some(board.mac());
+        self.screen = Screen::Running(Live::new(board.clone()));
+        self.scroll = ScrollState::following();
+        Action::Run(board, on_board)
+    }
+
+    /// The board a consent waiting on an identification is for, now that it is over: the one
+    /// the user chose, or else the only board known. `None`: back to the list.
+    fn settled(&self, pending: &Pending) -> Option<Board> {
+        let boards = self.boards();
+        match pending.board {
+            Some(mac) => boards.into_iter().find(|board| board.mac() == mac),
+            None if boards.len() == 1 => boards.into_iter().next(),
+            None => None,
+        }
+    }
+
     /// Updates the state with what a background thread reported. Pure: no I/O, and no port is
-    /// ever opened because of an event.
-    pub fn on_event(&mut self, event: Event) {
+    /// ever opened because of an event. The one action it can give is the run that a consent
+    /// waited for until the identification was over.
+    pub fn on_event(&mut self, event: Event) -> Action {
         match event {
             Event::Boards(grouping) => {
                 self.identified
@@ -478,14 +603,35 @@ impl App {
                 }
             }
             Event::IdentifyFinished => {
-                if matches!(self.screen, Screen::Identifying { .. }) {
+                if let Screen::Identifying {
+                    cancelling, then, ..
+                } = &mut self.screen
+                {
+                    let pending = if *cancelling { None } else { then.take() };
                     self.screen = Screen::List;
+                    if let Some(pending) = pending
+                        && let Some(board) = self.settled(&pending)
+                    {
+                        return self.start(board, pending.on_board);
+                    }
                 }
             }
             Event::TestStarted(id) => {
                 if let Screen::Running(live) = &mut self.screen {
                     live.current = Some(id);
                     live.waiting = None;
+                    live.awaiting = false;
+                }
+            }
+            Event::Loading(loading) => {
+                if let Screen::Running(live) = &mut self.screen {
+                    let since = live.loading.map_or(self.tick, |(_, since)| since);
+                    live.loading = Some((loading, since));
+                }
+            }
+            Event::AwaitingFirmware => {
+                if let Screen::Running(live) = &mut self.screen {
+                    live.awaiting = true;
                 }
             }
             Event::Waiting { port } => {
@@ -525,6 +671,7 @@ impl App {
                 }
             }
         }
+        Action::None
     }
 
     fn spinner(&self) -> &'static str {
@@ -692,6 +839,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
             draw_list(frame, app, areas.body);
             draw_confirm(frame, ports.len(), areas.body);
         }
+        (Screen::Consent(consent), None) => {
+            draw_list(frame, app, areas.body);
+            consent::draw_consent(frame, consent, app.offer(), areas.body);
+        }
         (_, None) => draw_list(frame, app, areas.body),
     }
     frame.render_widget(
@@ -702,7 +853,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 fn header_line(app: &App, width: u16) -> Line<'static> {
     match &app.screen {
-        Screen::List | Screen::ConfirmIdentify { .. } => spread(
+        Screen::List | Screen::ConfirmIdentify { .. } | Screen::Consent(_) => spread(
             vec![Span::styled(" esp32-devkit-tester", bold())],
             vec![Span::styled(
                 format!("v{}", env!("CARGO_PKG_VERSION")),
@@ -826,6 +977,7 @@ fn footer_line(app: &App, width: u16, hidden: (usize, usize)) -> Line<'static> {
             keys
         }
         Screen::ConfirmIdentify { .. } => vec![("y", "identify"), ("n", "skip")],
+        Screen::Consent(_) => vec![("esc", "back"), ("ctrl+c", "quit")],
         Screen::Identifying { cancelling, .. } | Screen::Running(Live { cancelling, .. }) => {
             if *cancelling {
                 return Line::styled(
@@ -1130,13 +1282,14 @@ fn draw_confirm(frame: &mut Frame, count: usize, area: Rect) {
 /// [`silence_shielded_panics`] keeps espflash panics that the probe catches from printing over
 /// the screen. `ratatui::restore` runs on both the success and error paths, then the threads are
 /// given [`SHUTDOWN_WAIT`] to end.
-pub fn run() -> io::Result<()> {
+pub fn run(firmware_dir: Option<PathBuf>) -> io::Result<()> {
     let (events_tx, events) = mpsc::channel();
     let watcher = Watcher::spawn_system(events_tx.clone())?;
     let worker = Worker::spawn_system(events_tx)?;
     let mut terminal = ratatui::init();
     silence_shielded_panics();
-    let result = event_loop(&mut terminal, &events, &worker);
+    let app = App::new().with_firmware_dir(firmware_dir);
+    let result = event_loop(&mut terminal, app, &events, &worker);
     ratatui::restore();
     worker.shutdown(SHUTDOWN_WAIT);
     watcher.stop(SHUTDOWN_WAIT);
@@ -1145,10 +1298,10 @@ pub fn run() -> io::Result<()> {
 
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
+    mut app: App,
     events: &Receiver<Event>,
     worker: &Worker,
 ) -> io::Result<()> {
-    let mut app = App::new();
     let mut last_tick = Instant::now();
     loop {
         terminal.draw(|frame| {
@@ -1158,24 +1311,15 @@ fn event_loop(
         })?;
         if term::poll(POLL)?
             && let TermEvent::Key(key) = term::read()?
+            && !carry_out(app.on_key(key), worker)?
         {
-            let submitted = match app.on_key(key) {
-                Action::Quit => return Ok(()),
-                Action::Identify(ports) => worker.submit(Job::Identify(ports)),
-                Action::Run(board) => worker.submit(Job::Run(board, OnBoard::NotConfirmed)),
-                Action::Cancel => {
-                    worker.cancel();
-                    true
-                }
-                Action::None => true,
-            };
-            if !submitted {
-                return Err(io::Error::other("the runner thread is gone"));
-            }
+            return Ok(());
         }
         loop {
             match events.try_recv() {
-                Ok(event) => app.on_event(event),
+                Ok(event) => {
+                    carry_out(app.on_event(event), worker)?;
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     return Err(io::Error::other("the background threads are gone"));
@@ -1189,6 +1333,25 @@ fn event_loop(
             app.tick();
             last_tick = Instant::now();
         }
+    }
+}
+
+/// Hands `action` to the runner; `false` when it is [`Action::Quit`].
+fn carry_out(action: Action, worker: &Worker) -> io::Result<bool> {
+    let submitted = match action {
+        Action::Quit => return Ok(false),
+        Action::Identify(ports) => worker.submit(Job::Identify(ports)),
+        Action::Run(board, on_board) => worker.submit(Job::Run(board, on_board)),
+        Action::Cancel => {
+            worker.cancel();
+            true
+        }
+        Action::None => true,
+    };
+    if submitted {
+        Ok(true)
+    } else {
+        Err(io::Error::other("the runner thread is gone"))
     }
 }
 

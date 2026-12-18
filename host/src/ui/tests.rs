@@ -92,14 +92,22 @@ fn bench_app() -> App {
     app
 }
 
-/// `enter` on the bench: decline the CP210x (`n`), then `enter` again starts the selected board.
+/// `enter` on the bench: the consent screen also asks about the CP210x, `s` leaves it out,
+/// then `n` (ROM only) starts the selected board.
 fn start_run(app: &mut App) -> Board {
     assert_eq!(app.on_key(press(KeyCode::Enter)), Action::None);
-    assert_eq!(app.on_key(press(KeyCode::Char('n'))), Action::None);
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
-        panic!("enter did not start a run");
+    assert_eq!(app.on_key(press(KeyCode::Char('s'))), Action::None);
+    let Action::Run(board, OnBoard::NotConfirmed) = app.on_key(press(KeyCode::Char('n'))) else {
+        panic!("n did not start a run");
     };
     board
+}
+
+/// `enter` on the list, then `n` on the consent screen: a ROM-only run, as v0.1 had.
+fn enter_run(app: &mut App) -> Action {
+    assert_eq!(app.on_key(press(KeyCode::Enter)), Action::None);
+    assert!(matches!(app.screen, Screen::Consent(_)), "{:?}", app.screen);
+    app.on_key(press(KeyCode::Char('n')))
 }
 
 fn screen_lines(app: &App) -> Vec<String> {
@@ -218,42 +226,70 @@ fn list_updates_on_hotplug_without_opening_ports() {
 }
 
 #[test]
-fn enter_with_unidentified_bridges_asks_first() {
-    let mut app = App::new();
+fn enter_with_unidentified_bridges_asks_both_questions_at_once() {
+    let mut app = App::new().with_firmware_dir(Some("fw".into()));
     app.on_event(boards_event(&[c6_native(), ch343("COM13")]));
     assert_eq!(app.on_key(press(KeyCode::Enter)), Action::None);
-    assert_eq!(
-        app.screen,
-        Screen::ConfirmIdentify {
-            ports: vec![ch343("COM13")]
-        }
-    );
-    // Any other key keeps asking.
-    assert_eq!(app.on_key(press(KeyCode::Enter)), Action::None);
-    assert!(matches!(app.screen, Screen::ConfirmIdentify { .. }));
+    let Screen::Consent(consent) = &app.screen else {
+        panic!("{:?}", app.screen);
+    };
+    assert_eq!(consent.identify, [ch343("COM13")]);
+    assert_eq!(consent.board.as_ref().map(names), Some(vec!["COM11"]));
+    // A key that is not offered changes nothing (no flash test: no `r`).
+    assert_eq!(app.on_key(press(KeyCode::Char('r'))), Action::None);
+    assert!(matches!(app.screen, Screen::Consent(_)));
 
+    // `enter`: the identification first, with the choice kept for when it ends.
     assert_eq!(
-        app.on_key(press(KeyCode::Char('y'))),
+        app.on_key(press(KeyCode::Enter)),
         Action::Identify(vec![ch343("COM13")])
     );
     assert!(matches!(app.screen, Screen::Identifying { .. }));
-    // While identifying, `q` cancels instead of quitting.
+    // While identifying, `q` cancels instead of quitting, and a cancelled one runs nothing.
     let mut cancelling = app.clone();
     assert_eq!(cancelling.on_key(press(KeyCode::Char('q'))), Action::Cancel);
+    assert_eq!(cancelling.on_event(Event::IdentifyFinished), Action::None);
+    assert_eq!(cancelling.screen, Screen::List);
 
-    app.on_event(found(ch343("COM13"), C6_MAC, "esp32c6"));
-    app.on_event(Event::IdentifyFinished);
-    assert_eq!(app.screen, Screen::List);
-    let boards = app.boards();
-    assert_eq!(boards.len(), 1);
-    assert_eq!(names(&boards[0]), ["COM13", "COM11"]);
-    assert_eq!(boards[0].chip(), Some(chip("esp32c6")));
-
-    // Now enter runs the whole board.
     assert_eq!(
-        app.on_key(press(KeyCode::Enter)),
-        Action::Run(boards[0].clone())
+        app.on_event(found(ch343("COM13"), C6_MAC, "esp32c6")),
+        Action::None
     );
+    // The bridge was the same board: it runs whole, as far as the user allowed.
+    let Action::Run(board, on_board) = app.on_event(Event::IdentifyFinished) else {
+        panic!("the identification did not start the run");
+    };
+    assert_eq!(names(&board), ["COM13", "COM11"]);
+    assert_eq!(board.chip(), Some(chip("esp32c6")));
+    assert_eq!(
+        on_board,
+        OnBoard::Confirmed {
+            firmware_dir: Some("fw".into()),
+            flash_write: false,
+        }
+    );
+    assert!(matches!(app.screen, Screen::Running(_)));
+}
+
+#[test]
+fn an_identification_that_finds_two_boards_runs_neither() {
+    let mut app = App::new();
+    app.on_event(boards_event(&[ch343("COM13"), ch340k("COM10")]));
+    app.on_key(press(KeyCode::Enter));
+    let Screen::Consent(consent) = &app.screen else {
+        panic!("{:?}", app.screen);
+    };
+    assert_eq!(consent.board, None);
+    assert!(matches!(
+        app.on_key(press(KeyCode::Char('n'))),
+        Action::Identify(_)
+    ));
+    app.on_event(found(ch343("COM13"), C6_MAC, "esp32c6"));
+    app.on_event(found(ch340k("COM10"), C3_MAC, "esp32c3"));
+    // The consent was for one board: with two, the user picks one and is asked again.
+    assert_eq!(app.on_event(Event::IdentifyFinished), Action::None);
+    assert_eq!(app.screen, Screen::List);
+    assert_eq!(app.boards().len(), 2);
 }
 
 #[test]
@@ -261,7 +297,13 @@ fn declining_keeps_bridges_out() {
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native(), ch343("COM13")]));
     app.on_key(press(KeyCode::Enter));
-    assert_eq!(app.on_key(press(KeyCode::Char('n'))), Action::None);
+    // `s`: the bridge is left out and the same screen asks for the native port alone.
+    assert_eq!(app.on_key(press(KeyCode::Char('s'))), Action::None);
+    let Screen::Consent(consent) = &app.screen else {
+        panic!("{:?}", app.screen);
+    };
+    assert!(consent.identify.is_empty());
+    app.on_key(press(KeyCode::Esc));
     assert_eq!(app.screen, Screen::List);
 
     let boards = app.boards();
@@ -270,15 +312,13 @@ fn declining_keeps_bridges_out() {
 
     // Not asked again on enter: the board runs with its native port only.
     assert_eq!(
-        app.on_key(press(KeyCode::Enter)),
-        Action::Run(boards[0].clone())
+        enter_run(&mut app),
+        Action::Run(boards[0].clone(), OnBoard::NotConfirmed)
     );
 
-    // `i` asks again on purpose.
+    // `i` asks again on purpose, and only identifies.
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native(), ch343("COM13")]));
-    app.on_key(press(KeyCode::Enter));
-    app.on_key(press(KeyCode::Esc));
     app.on_key(press(KeyCode::Char('i')));
     assert_eq!(
         app.screen,
@@ -286,13 +326,78 @@ fn declining_keeps_bridges_out() {
             ports: vec![ch343("COM13")]
         }
     );
+    assert!(matches!(
+        app.on_key(press(KeyCode::Char('y'))),
+        Action::Identify(_)
+    ));
+    app.on_event(found(ch343("COM13"), C6_MAC, "esp32c6"));
+    assert_eq!(app.on_event(Event::IdentifyFinished), Action::None);
+    assert_eq!(app.screen, Screen::List);
+}
+
+#[test]
+fn only_bridges_left_out_go_back_to_the_list() {
+    let mut app = App::new();
+    app.on_event(boards_event(&[ch343("COM13")]));
+    app.on_key(press(KeyCode::Enter));
+    assert_eq!(app.on_key(press(KeyCode::Char('s'))), Action::None);
+    assert_eq!(app.screen, Screen::List);
+}
+
+#[test]
+fn the_consent_keys() {
+    let start = |app: &App, key: KeyCode| {
+        let mut app = app.clone();
+        app.on_event(boards_event(&[c6_native()]));
+        app.on_key(press(KeyCode::Enter));
+        let action = app.on_key(press(key));
+        (action, app.screen)
+    };
+    let fw = || Some(PathBuf::from("fw"));
+    let plain = App::new().with_firmware_dir(fw());
+    let writes = App::new().with_firmware_dir(fw()).with_flash_test();
+    let none = App::new();
+    let run = |action: &Action| match action {
+        Action::Run(_, on_board) => Some(on_board.clone()),
+        _ => None,
+    };
+    let confirmed = |flash_write| {
+        Some(OnBoard::Confirmed {
+            firmware_dir: fw(),
+            flash_write,
+        })
+    };
+    assert_eq!(run(&start(&plain, KeyCode::Enter).0), confirmed(false));
+    assert_eq!(run(&start(&writes, KeyCode::Enter).0), confirmed(true));
+    assert_eq!(run(&start(&writes, KeyCode::Char('r')).0), confirmed(false));
+    assert_eq!(run(&start(&writes, KeyCode::Char('R')).0), confirmed(false));
+    assert_eq!(start(&plain, KeyCode::Char('r')).0, Action::None);
+    for app in [&plain, &writes, &none] {
+        assert_eq!(
+            run(&start(app, KeyCode::Char('n')).0),
+            Some(OnBoard::NotConfirmed)
+        );
+        let (action, screen) = start(app, KeyCode::Esc);
+        assert_eq!((action, screen), (Action::None, Screen::List));
+        assert_eq!(start(app, KeyCode::Char('q')).1, Screen::List);
+        assert_eq!(start(app, KeyCode::Char('s')).0, Action::None);
+    }
+    // Without a folder there is nothing to load: `enter` offers nothing.
+    let (action, screen) = start(&none, KeyCode::Enter);
+    assert_eq!(action, Action::None);
+    assert!(matches!(screen, Screen::Consent(_)));
+    // Ctrl+C still quits from the box.
+    let mut app = App::new();
+    app.on_event(boards_event(&[c6_native()]));
+    app.on_key(press(KeyCode::Enter));
+    assert_eq!(app.on_key(ctrl_c()), Action::Quit);
 }
 
 #[test]
 fn single_board_runs_without_picking() {
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native()]));
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    let Action::Run(board, _) = enter_run(&mut app) else {
         panic!("enter did not start a run");
     };
     assert_eq!(board.mac(), mac(C6_MAC));
@@ -309,7 +414,7 @@ fn arrows_select_board() {
     app.on_key(press(KeyCode::Down));
     let lines = screen_lines(&app);
     assert!(line_starting(&lines, " ▸ ●").contains(C3_MAC));
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    let Action::Run(board, _) = enter_run(&mut app) else {
         panic!("enter did not start a run");
     };
     assert_eq!(board.mac(), mac(C3_MAC));
@@ -323,7 +428,7 @@ fn arrows_select_board() {
         c6_native(),
         c3_native(),
     ]));
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    let Action::Run(board, _) = enter_run(&mut app) else {
         panic!("enter did not start a run");
     };
     assert_eq!(board.mac(), mac(C3_MAC));
@@ -333,7 +438,7 @@ fn arrows_select_board() {
 fn q_during_run_requests_cancel_not_quit() {
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native()]));
-    app.on_key(press(KeyCode::Enter));
+    enter_run(&mut app);
     assert_eq!(app.on_key(press(KeyCode::Char('q'))), Action::Cancel);
     assert!(matches!(&app.screen, Screen::Running(live) if live.cancelling));
     assert!(screen_text(&app).contains("cancelling"));
@@ -350,7 +455,7 @@ fn q_during_run_requests_cancel_not_quit() {
 fn done_enter_goes_back_and_q_quits() {
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native()]));
-    app.on_key(press(KeyCode::Enter));
+    enter_run(&mut app);
     app.on_event(Event::RunFinished(c6_report()));
     assert!(matches!(app.screen, Screen::Done { .. }));
     let mut back = app.clone();
@@ -480,7 +585,7 @@ fn other_ports_alone_are_listed_instead_of_the_empty_message() {
 fn confirm_screen_snapshot() {
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native(), cp210x("COM7")]));
-    app.on_key(press(KeyCode::Enter));
+    app.on_key(press(KeyCode::Char('i')));
     let lines = screen_lines(&app);
     let top = lines
         .iter()
@@ -637,7 +742,7 @@ fn ui_loop_never_blocks() {
 
     let mut app = App::new();
     app.on_event(boards_event(&[c6_native()]));
-    let Action::Run(board) = app.on_key(press(KeyCode::Enter)) else {
+    let Action::Run(board, _) = enter_run(&mut app) else {
         panic!("enter did not start a run");
     };
     assert!(worker.submit(Job::Run(board, OnBoard::NotConfirmed)));
@@ -1735,7 +1840,7 @@ fn tab_switches_report_and_board() {
     // Enter still goes back to the list; the next run opens on Report, at the top.
     app.on_key(press(KeyCode::Enter));
     assert_eq!(app.screen, Screen::List);
-    assert!(matches!(app.on_key(press(KeyCode::Enter)), Action::Run(_)));
+    assert!(matches!(enter_run(&mut app), Action::Run(..)));
     app.on_event(Event::RunFinished(c6_report()));
     let lines = screen_lines_sized(&app, 80, 16);
     assert!(lines[0].ends_with("[Report]  Board"), "{}", lines[0]);
@@ -1927,4 +2032,178 @@ fn long_identification_failure_wraps_in_the_list() {
             lines.join("\n")
         );
     }
+}
+
+// ---- consent screen and load progress (#83) ----
+
+/// The box of the consent screen, from its top border to its bottom one, cut at its columns.
+fn consent_box(app: &App) -> Vec<String> {
+    let lines = screen_lines(app);
+    let top = lines
+        .iter()
+        .position(|line| line.contains("┌ Run tests on the board? "))
+        .unwrap_or_else(|| panic!("no box:\n{}", lines.join("\n")));
+    let column = lines[top].chars().position(|c| c == '┌').unwrap();
+    let bottom = top
+        + lines[top..]
+            .iter()
+            .position(|line| line.contains('└'))
+            .unwrap();
+    lines[top..=bottom]
+        .iter()
+        .map(|line| line.chars().skip(column).take(72).collect())
+        .collect()
+}
+
+fn consent_app(app: App, ports: &[PortDesc]) -> App {
+    let mut app = app;
+    app.on_event(boards_event(ports));
+    for port in ports {
+        if port.name == "COM13" && ports.contains(&c6_native()) {
+            app.on_event(found(port.clone(), C6_MAC, "esp32c6"));
+        }
+    }
+    app.on_key(press(KeyCode::Enter));
+    app
+}
+
+#[test]
+fn consent_screen_for_a_known_board() {
+    let app = consent_app(
+        App::new().with_firmware_dir(Some(PathBuf::from("C:\\dev\\fw"))),
+        &[ch343("COM13"), c6_native()],
+    );
+    assert_eq!(
+        consent_box(&app),
+        [
+            "┌ Run tests on the board? ─────────────────────────────────────────────┐",
+            "│ ESP32-C6  e8:f6:0a:f7:ff:d4  · bridge CH343 + native USB             │",
+            "│                                                                      │",
+            "│ The tester will:                                                     │",
+            "│   1. talk to the ROM bootloader (same as v0.1, read-only)            │",
+            "│   2. load a test firmware into RAM — nothing is written to flash     │",
+            "│   3. reset the board back to its own application                     │",
+            "│                                                                      │",
+            "│ Test firmware: C:\\dev\\fw                                             │",
+            "│                                                                      │",
+            "│            [Enter] ROM + RAM   [n] ROM only   [Esc] back             │",
+            "└──────────────────────────────────────────────────────────────────────┘",
+        ]
+    );
+    assert_eq!(screen_lines(&app)[23], " esc back   ctrl+c quit");
+}
+
+#[test]
+fn consent_screen_with_the_flash_write_is_the_prd_mockup() {
+    let app = consent_app(
+        App::new()
+            .with_firmware_dir(Some(PathBuf::from("fw")))
+            .with_flash_test(),
+        &[ch343("COM13"), c6_native()],
+    );
+    let lines = consent_box(&app);
+    assert_eq!(
+        lines[5..11],
+        [
+            "│   2. load a test firmware into RAM                                   │",
+            "│   3. write and erase ONE blank 4 KiB flash sector near the end,      │",
+            "│      then check it is blank again                                    │",
+            "│   4. reset the board back to its own application                     │",
+            "│ If the run is interrupted, the next run restores that sector first.  │",
+            "│                                                                      │",
+        ]
+    );
+    assert!(
+        lines[13]
+            .ends_with("[Enter] all   [r] RAM only (no flash write)   [n] ROM only   [Esc]  │"),
+        "{}",
+        lines[13]
+    );
+}
+
+#[test]
+fn consent_screen_asks_for_the_bridges_too() {
+    let mut app = App::new().with_firmware_dir(Some(PathBuf::from("fw")));
+    app.on_event(boards_event(&[ch343("COM13")]));
+    app.on_key(press(KeyCode::Enter));
+    let lines = consent_box(&app);
+    assert_eq!(
+        lines[1..8],
+        [
+            "│ ESP32-??  · bridge COM13 (not identified yet)                        │",
+            "│                                                                      │",
+            "│ The tester will:                                                     │",
+            "│   1. reset 1 bridge port into the ROM to read its MAC, then back     │",
+            "│   2. talk to the ROM bootloader (same as v0.1, read-only)            │",
+            "│   3. load a test firmware into RAM — nothing is written to flash     │",
+            "│   4. reset the board back to its own application                     │",
+        ]
+    );
+    assert!(lines[11].contains("[Enter] ROM + RAM   [n] ROM only   [s] skip bridges   [Esc] back"));
+}
+
+#[test]
+fn consent_screen_without_a_firmware_folder_offers_the_rom_only() {
+    let app = consent_app(App::new(), &[c6_native()]);
+    let buffer = screen_buffer(&app, 80, 24);
+    let lines = consent_box(&app);
+    let folder = lines
+        .iter()
+        .position(|line| line.contains("Test firmware"))
+        .unwrap();
+    assert_eq!(
+        lines[folder],
+        "│ Test firmware: none (--firmware-dir or DKT_FIRMWARE_DIR): ROM only   │"
+    );
+    let row = buffer_rows(&buffer)
+        .iter()
+        .position(|line| line.contains("Test firmware"))
+        .unwrap();
+    assert_eq!(fg_at(&buffer, row, "Test firmware"), Color::Yellow);
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line.contains("load a test firmware"))
+    );
+    assert!(lines[lines.len() - 2].contains("[n] ROM only   [Esc] back"));
+    assert!(!lines[lines.len() - 2].contains("[Enter]"));
+}
+
+#[test]
+fn the_load_shows_a_bar_then_the_wait_for_the_firmware() {
+    let mut app = App::new();
+    app.on_event(boards_event(&[c6_native()]));
+    enter_run(&mut app);
+    app.on_event(Event::TestStarted(crate::runner::RAM_IMAGE));
+    let loading = |sent| Loading {
+        sent,
+        total: 148_371,
+        baud: Some(460_800),
+    };
+    app.on_event(Event::Loading(loading(1_024)));
+    for _ in 0..26 {
+        app.tick();
+    }
+    app.on_event(Event::Loading(loading(90_112)));
+    let ram = |app: &App, width: u16| {
+        screen_lines_sized(app, width, 40)
+            .into_iter()
+            .find(|line| line.contains("ram-image"))
+            .unwrap()
+    };
+    // 26 ticks of 80 ms since the first block.
+    let wide = ram(&app, 80);
+    assert!(
+        wide.ends_with("ram-image            █████████░░░░░░░  88 / 145 KiB · 460800 baud · 2.0 s"),
+        "{wide}"
+    );
+    assert!(wide.chars().count() <= 80);
+    // Too narrow for a bar: the numbers stay.
+    let narrow = ram(&app, 40);
+    assert!(!narrow.contains('█'), "{narrow}");
+    assert!(narrow.contains("88 / 145"), "{narrow}");
+    assert!(narrow.chars().count() <= 40, "{narrow}");
+
+    app.on_event(Event::AwaitingFirmware);
+    assert!(ram(&app, 80).ends_with("ram-image            waiting for the test firmware…"));
 }
