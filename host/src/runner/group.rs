@@ -26,9 +26,10 @@
 
 use std::time::Duration;
 
+use super::firmware::FIRMWARE_SUITES;
 use super::{
-    BOARD_TESTS, Clock, OnBoard, PortSync, Progress, RAM_IMAGE, Session, Sleeper, SuiteFacts,
-    SyncError, UART_BRIDGE, USB_SERIAL_JTAG, catalog, native_serial_mac, onboard, port_tests,
+    Clock, OnBoard, PortSync, Progress, Session, Sleeper, SuiteFacts, SyncError, UART_BRIDGE,
+    USB_SERIAL_JTAG, board_plan, catalog, native_serial_mac, onboard, port_tests,
     run_suites_noting, sync_port,
 };
 use crate::chips::{Chip, ChipCaps};
@@ -551,9 +552,8 @@ pub fn run_board(
         // Every port failed: the first one is the first failure.
         let cause = port_test_of(board.primary());
         let reason = format!("not run: {cause} failed");
-        BOARD_TESTS
+        board_plan(FIRMWARE_SUITES)
             .into_iter()
-            .chain([RAM_IMAGE])
             .map(|id| TestResult {
                 id,
                 outcome: Outcome::skip(&reason),
@@ -624,7 +624,7 @@ fn board_suites(
         mac: None,
         ports: Vec::new(),
     };
-    let plan = BOARD_TESTS.into_iter().chain([RAM_IMAGE]).collect();
+    let plan = board_plan(FIRMWARE_SUITES);
     let mut run = Run::new(env!("CARGO_PKG_VERSION"), board, plan);
     let mut facts = SuiteFacts::default();
     let suites = run_suites_noting(probe, caps, clock, &mut run, observer, &mut facts);
@@ -747,6 +747,7 @@ mod tests {
     use crate::probe::protocol::encode;
     use crate::probe::{EmbeddedMem, FlashId, LoadProgress, LoadStats, RamImage, Revision};
     use crate::report::State;
+    use crate::runner::{BOARD_TESTS, RAM_IMAGE};
     use crate::transport::UsbIds;
 
     const C6_MAC: &str = "e8:f6:0a:f7:ff:d4";
