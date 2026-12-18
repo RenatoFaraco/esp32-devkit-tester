@@ -74,6 +74,7 @@ fn options(port: Option<&str>, run: bool) -> Capture {
         note: "synthetic: the C6 fixture through FakeProbe (CH343 + native)".to_owned(),
         port: port.map(str::to_owned),
         run,
+        on_board: runner::OnBoard::NotConfirmed,
     }
 }
 

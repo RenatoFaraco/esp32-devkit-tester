@@ -8,8 +8,9 @@
 //! ```
 //!
 //! Options: `--port X` (as `devkit-tester --port`: name, USB serial number or MAC), `--no-run`
-//! (enumeration and identification only), `--note TEXT`, `--date ISO` (default: now, UTC),
-//! `--out DIR` (default: `docs/project/manual/sessions`).
+//! (enumeration and identification only), `--yes` and `--firmware-dir DIR` (the run loads the
+//! test image into RAM, as `devkit-tester --yes`), `--note TEXT`, `--date ISO` (default: now,
+//! UTC), `--out DIR` (default: `docs/project/manual/sessions`).
 //!
 //! Read-only, exactly as the tester: the same enumeration, identification (each bridge is reset
 //! into its ROM and back to its app), board choice and run (ADR-009), through `EspflashProbe`.
@@ -22,12 +23,13 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use esp32_devkit_tester::probe::{self, EspflashProbe, Probe};
-use esp32_devkit_tester::runner::SystemClock;
+use esp32_devkit_tester::runner::{OnBoard, SystemClock};
 use esp32_devkit_tester::transport::{self, PortDesc};
 use esp32_devkit_tester::ui::manual::{self, Bench, Capture};
 
-const USAGE: &str = "usage: record_session <name> [--port X] [--no-run] [--note TEXT] \
-                     [--date ISO] [--out DIR]   (name: lowercase letters, digits, _)";
+const USAGE: &str = "usage: record_session <name> [--port X] [--no-run] [--yes] \
+                     [--firmware-dir DIR] [--note TEXT] [--date ISO] [--out DIR]   \
+                     (name: lowercase letters, digits, _)";
 
 struct Args {
     name: String,
@@ -59,7 +61,10 @@ fn parse_args() -> Result<Args, String> {
         note: String::new(),
         port: None,
         run: true,
+        on_board: OnBoard::NotConfirmed,
     };
+    let mut yes = false;
+    let mut firmware_dir = None;
     let mut date = None;
     let mut out = default_out();
     while let Some(arg) = args.next() {
@@ -70,6 +75,8 @@ fn parse_args() -> Result<Args, String> {
             "--date" => date = Some(value("--date")?),
             "--out" => out = PathBuf::from(value("--out")?),
             "--no-run" => capture.run = false,
+            "--yes" => yes = true,
+            "--firmware-dir" => firmware_dir = Some(PathBuf::from(value("--firmware-dir")?)),
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             _ if name.is_some() => return Err("one session name only".to_owned()),
@@ -85,6 +92,12 @@ fn parse_args() -> Result<Args, String> {
         return Err(format!("bad session name {name:?}"));
     }
     capture.date = date.unwrap_or_else(now_utc);
+    if yes {
+        capture.on_board = OnBoard::Confirmed {
+            firmware_dir,
+            flash_write: true,
+        };
+    }
     Ok(Args { name, capture, out })
 }
 
