@@ -50,6 +50,7 @@
 //! [`report_view`]: super::report_view
 //! [`board_view`]: super::board_view
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -67,9 +68,9 @@ use super::{
 };
 use crate::platform::{self, Platform};
 use crate::report::json::to_json_line;
-use crate::report::{HardReset, Report};
+use crate::report::{HardReset, Report, TestId};
 use crate::runner::worker::{Event, Job, Worker, silence_shielded_panics};
-use crate::runner::{self, Board, Grouping, Identified, OnBoard};
+use crate::runner::{self, Board, Grouping, Identified, Loading, OnBoard, RAM_IMAGE};
 use crate::transport::{self, Mac, PortClass, PortDesc, classify, trusted_serial};
 
 /// Environment variable with the folder of the test images, used without `--firmware-dir`.
@@ -86,6 +87,13 @@ const POLL: Duration = Duration::from_millis(50);
 /// How long a cancelled job may take to end (the call in flight runs to its own timeout, about
 /// 10 s for a connect, then the hard reset) before giving up on it.
 const CANCEL_WAIT: Duration = Duration::from_secs(30);
+
+/// Longest progress line on stderr: one less than the narrowest usual terminal, so it never
+/// wraps (a wrapped line cannot be rewritten with `\r`).
+const STATUS_WIDTH: usize = 79;
+
+/// Cells of the load bar on stderr.
+const BAR_CELLS: u64 = 22;
 
 /// Text width when stdout is not a terminal, and the widest the text is laid out.
 const TEXT_WIDTH: u16 = PAGE_WIDTH;
@@ -110,6 +118,9 @@ Options:
                board MAC (the serial number of the native USB port)
   --yes        load the test firmware into the board's RAM and talk to it; nothing
                is written to flash. Without it that test is skipped
+  --no-flash-write
+               with --yes: RAM only, the flash is left untouched (the test of one
+               blank flash sector is skipped)
   --firmware-dir DIR
                folder with the test firmware builds (build-<chip>); default:
                the DKT_FIRMWARE_DIR environment variable
@@ -149,6 +160,8 @@ pub struct RunOptions {
     pub port: Option<String>,
     /// The user agrees to load the test image into the board's RAM.
     pub yes: bool,
+    /// RAM only: no test writes to the flash, even with [`yes`](RunOptions::yes).
+    pub no_flash_write: bool,
     /// Folder with the test images; without it, [`FIRMWARE_DIR_VAR`].
     pub firmware_dir: Option<PathBuf>,
 }
@@ -170,7 +183,7 @@ impl RunOptions {
         if self.yes {
             OnBoard::Confirmed {
                 firmware_dir: self.firmware_dir.clone(),
-                flash_write: true,
+                flash_write: !self.no_flash_write,
             }
         } else {
             OnBoard::NotConfirmed
@@ -191,7 +204,8 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// Parses the arguments after the program name. `--json` implies `--no-tui`; `--port`,
-/// `--yes` and `--firmware-dir` need one of them (the TUI picks its board on screen). An argument is quoted back sanitized.
+/// `--yes`, `--no-flash-write` and `--firmware-dir` need one of them (the TUI picks its board
+/// and asks its consent on screen). An argument is quoted back sanitized.
 pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
     let mut no_tui = false;
     let mut options = RunOptions::default();
@@ -210,6 +224,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
             "--no-tui" if inline.is_none() => no_tui = true,
             "--json" if inline.is_none() => options.json = true,
             "--yes" if inline.is_none() => options.yes = true,
+            "--no-flash-write" if inline.is_none() => options.no_flash_write = true,
             "-h" | "--help" if inline.is_none() => help = true,
             "-V" | "--version" if inline.is_none() => version = true,
             "--port" => {
@@ -267,6 +282,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Command, U
     }
     for (given, flag) in [
         (options.yes, "--yes"),
+        (options.no_flash_write, "--no-flash-write"),
         (options.firmware_dir.is_some(), "--firmware-dir"),
     ] {
         if given {
@@ -384,6 +400,8 @@ fn run_system(options: &RunOptions) -> u8 {
         events: &events,
         interrupted: &interrupted,
         stderr_unicode: io::stderr().is_terminal() && platform::terminal_is_utf8(),
+        stderr_terminal: io::stderr().is_terminal(),
+        status: Cell::new(0),
         prepare_colors: style.color,
     };
     let mut stdout = io::stdout();
@@ -404,6 +422,11 @@ pub(crate) struct Session<'a> {
     pub(crate) interrupted: &'a AtomicBool,
     /// Whether stderr may show `…` and `—` (else `...` and `-`).
     pub(crate) stderr_unicode: bool,
+    /// Whether stderr is a terminal: only then the progress line is drawn (rewritten in place
+    /// with `\r`, so a redirected stderr never gets it).
+    pub(crate) stderr_terminal: bool,
+    /// Characters of the progress line now on stderr (0: none).
+    pub(crate) status: Cell<usize>,
     /// Turn on the console's ANSI handling right before a coloured text report is written
     /// (crossterm does it on Windows by writing a colour reset to stdout, so it must not happen
     /// on a run that ends with code 2 and an empty stdout).
@@ -431,13 +454,35 @@ impl Session<'_> {
         if self.stderr_unicode { "—" } else { "-" }
     }
 
+    /// Draws `text` as the progress line, over the one before (stderr terminals only).
+    fn show_status(&self, stderr: &mut dyn Write, text: &str) {
+        if !self.stderr_terminal {
+            return;
+        }
+        let text: String = text.chars().take(STATUS_WIDTH).collect();
+        let len = text.chars().count();
+        let pad = " ".repeat(self.status.get().saturating_sub(len));
+        let _ = write!(stderr, "\r{text}{pad}");
+        let _ = stderr.flush();
+        self.status.set(len);
+    }
+
+    /// Erases the progress line, if one is shown, so the next line starts clean.
+    fn clear_status(&self, stderr: &mut dyn Write) {
+        let len = self.status.replace(0);
+        if len > 0 {
+            let _ = write!(stderr, "\r{}\r", " ".repeat(len));
+            let _ = stderr.flush();
+        }
+    }
+
     /// Receives events until `done` returns a value. A Ctrl+C cancels the job in hand (once
     /// told, the job keeps being cancelled; [`Worker::cancel`] is idempotent) and the wait then
     /// lasts at most [`CANCEL_WAIT`].
     fn wait<T>(
         &self,
         stderr: &mut dyn Write,
-        mut done: impl FnMut(Event) -> Option<T>,
+        mut done: impl FnMut(Event, &mut dyn Write) -> Option<T>,
     ) -> Result<T, Stop> {
         let mut deadline: Option<Instant> = None;
         loop {
@@ -445,6 +490,7 @@ impl Session<'_> {
                 self.worker.cancel();
                 if deadline.is_none() {
                     deadline = Some(Instant::now() + CANCEL_WAIT);
+                    self.clear_status(stderr);
                     let _ = writeln!(
                         stderr,
                         "cancelling{} the board still gets its reset back to its app",
@@ -454,7 +500,7 @@ impl Session<'_> {
             }
             match self.events.recv_timeout(POLL) {
                 Ok(event) => {
-                    if let Some(value) = done(event) {
+                    if let Some(value) = done(event, stderr) {
                         return Ok(value);
                     }
                 }
@@ -476,7 +522,7 @@ impl Session<'_> {
             return None;
         }
         let mut found = Vec::new();
-        let waited = self.wait(stderr, |event| match event {
+        let waited = self.wait(stderr, |event, _| match event {
             Event::Identified(result) => {
                 found.push(result);
                 None
@@ -548,11 +594,19 @@ pub(crate) fn execute(
         let _ = writeln!(stderr, "devkit-tester: the runner thread is gone");
         return EXIT_NO_RUN;
     }
-    let ended = session.wait(stderr, |event| match event {
-        Event::RunFinished(report) => Some(Ok(report)),
-        Event::RunCancelled(reset) => Some(Err(reset)),
-        _ => None,
+    let mut status = Status::default();
+    let ended = session.wait(stderr, |event, stderr| {
+        match event {
+            Event::RunFinished(report) => return Some(Ok(report)),
+            Event::RunCancelled(reset) => return Some(Err(reset)),
+            event => status.update(event, Instant::now()),
+        }
+        if let Some(text) = status.text(Instant::now(), session.stderr_unicode) {
+            session.show_status(stderr, &text);
+        }
+        None
     });
+    session.clear_status(stderr);
     let report = match ended {
         Ok(Ok(report)) if !session.interrupted() => report,
         // A Ctrl+C that came as the run ended still cancels: no document (spec §1).
@@ -1091,3 +1145,84 @@ fn sgr(style: Style) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+
+/// What the progress line on stderr knows of the run (PRD v0.2 H6).
+#[derive(Debug, Default)]
+pub(crate) struct Status {
+    current: Option<TestId>,
+    loading: Option<Loading>,
+    load_start: Option<Instant>,
+    awaiting: bool,
+}
+
+impl Status {
+    /// Takes in one event of the run.
+    pub(crate) fn update(&mut self, event: Event, now: Instant) {
+        match event {
+            Event::TestStarted(id) => {
+                self.current = Some(id);
+                self.awaiting = false;
+            }
+            Event::Loading(loading) => {
+                self.load_start.get_or_insert(now);
+                self.loading = Some(loading);
+            }
+            Event::AwaitingFirmware => self.awaiting = true,
+            Event::TestFinished(test) if self.current == Some(test.id) => {
+                self.current = None;
+                self.awaiting = false;
+            }
+            _ => {}
+        }
+    }
+
+    /// The line to show now, `None` between tests.
+    pub(crate) fn text(&self, now: Instant, unicode: bool) -> Option<String> {
+        let id = self.current?;
+        let ellipsis = if unicode { "…" } else { "..." };
+        if id != RAM_IMAGE {
+            return Some(format!("  {id}{ellipsis}"));
+        }
+        if self.awaiting {
+            return Some(format!("  {id}  waiting for the test firmware{ellipsis}"));
+        }
+        let Some(loading) = self.loading else {
+            return Some(format!("  {id}{ellipsis}"));
+        };
+        let elapsed = self
+            .load_start
+            .map_or(0, |start| now.saturating_duration_since(start).as_millis());
+        Some(load_status(
+            id,
+            loading,
+            u64::try_from(elapsed).unwrap_or(u64::MAX),
+            unicode,
+        ))
+    }
+}
+
+/// `  load/ram-image  [######----]  88 / 145 KiB · 460800 baud · 2.1 s`
+pub(crate) fn load_status(id: TestId, loading: Loading, elapsed_ms: u64, unicode: bool) -> String {
+    let (full, empty, sep) = if unicode {
+        ("█", "░", " · ")
+    } else {
+        ("#", "-", ", ")
+    };
+    let filled = (loading.sent.saturating_mul(BAR_CELLS) / loading.total.max(1)).min(BAR_CELLS);
+    let bar = format!(
+        "{}{}",
+        full.repeat(usize::try_from(filled).unwrap_or(0)),
+        empty.repeat(usize::try_from(BAR_CELLS - filled).unwrap_or(0))
+    );
+    let kib = |bytes: u64| bytes.saturating_add(512) / 1024;
+    let wire = loading
+        .baud
+        .map_or_else(|| "native USB".to_owned(), |baud| format!("{baud} baud"));
+    format!(
+        "  {id}  [{bar}]  {} / {} KiB{sep}{wire}{sep}{}.{} s",
+        kib(loading.sent),
+        kib(loading.total),
+        elapsed_ms / 1000,
+        elapsed_ms % 1000 / 100
+    )
+}
