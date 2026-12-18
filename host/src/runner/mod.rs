@@ -35,8 +35,10 @@
 //! [`worker::Event`]s for the UI, and [`watch`] lists the ports on another thread (hot-plug,
 //! never opening a port).
 
+pub mod firmware;
 pub mod group;
 pub mod onboard;
+mod rules;
 pub mod session;
 pub mod watch;
 pub mod worker;
@@ -51,7 +53,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::chips::{ChipCaps, mhz_text};
-use crate::probe::{EmbeddedMem, Probe, ProbeError, Revision};
+use crate::probe::{EmbeddedMem, FlashId, Probe, ProbeError, Revision};
 use crate::report::{Outcome, Run, SafeText, State, Suite, TestId, TestResult};
 use crate::transport::{Mac, PortClass, PortDesc, classify};
 
@@ -344,21 +346,39 @@ pub const FAIL_MAC_EFUSE_MISMATCH: &str =
     "MAC decoded from the eFuse words differs from the ROM MAC";
 
 /// The test plan of one board, in catalog order (spec §4, D7): `port/uart-bridge` only when the
-/// board has a bridge port, `port/usb-serial-jtag` always, then [`BOARD_TESTS`] and [`RAM_IMAGE`].
+/// board has a bridge port, `port/usb-serial-jtag` always, then [`board_plan`] for the suites of
+/// this release's test image ([`firmware::FIRMWARE_SUITES`]).
 ///
 /// `caps` is the chip row (`None` when no port identified the chip). No test depends on it
 /// yet (a test that does not apply is a SKIP, never left out).
 pub fn catalog(caps: Option<&ChipCaps>, has_bridge: bool) -> Vec<TestId> {
     // Every chip has the same catalog so far; see the doc comment.
     let _ = caps;
-    let mut plan = Vec::with_capacity(BOARD_TESTS.len() + 3);
+    let mut plan = Vec::new();
     if has_bridge {
         plan.push(UART_BRIDGE);
     }
     plan.push(USB_SERIAL_JTAG);
-    plan.extend(BOARD_TESTS);
-    plan.push(RAM_IMAGE);
+    plan.extend(board_plan(firmware::FIRMWARE_SUITES));
     plan
+}
+
+/// What the primary port's session runs, in report order: [`BOARD_TESTS`], the firmware's
+/// `flash` tests, [`RAM_IMAGE`], then the firmware's other suites; of the firmware's tests, only
+/// those whose suite is in `suites` ([`firmware::plan`]). The order is the catalog's, not the
+/// order in time: the firmware's `flash` tests run after the load (`report-json.md` §3.3).
+pub fn board_plan(suites: &[Suite]) -> Vec<TestId> {
+    let firmware = firmware::plan(suites);
+    let (flash, rest): (Vec<_>, Vec<_>) = firmware
+        .iter()
+        .map(|test| test.id)
+        .partition(|id| id.suite == Suite::Flash);
+    BOARD_TESTS
+        .into_iter()
+        .chain(flash)
+        .chain([RAM_IMAGE])
+        .chain(rest)
+        .collect()
 }
 
 /// The session with the board died during `test` (timeout or disconnection): the run was
@@ -420,10 +440,15 @@ pub fn run_suites(
 
 /// Facts read by the board suites that the report keeps outside the test results too
 /// (`board.chip.revision`, spec §3.2). Noted while the suites run, so nothing is read twice.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SuiteFacts {
     /// The silicon revision, when `rom/revision` read it.
     pub(crate) revision: Option<Revision>,
+    /// `efuse/psram`, when it was read (`Some(None)`: none in the package); the firmware's
+    /// `mem/psram-size` is judged against it.
+    pub(crate) psram: Option<Option<EmbeddedMem>>,
+    /// `flash/jedec-id`, when it was read; `flash/jedec-from-app` is judged against it.
+    pub(crate) flash_id: Option<FlashId>,
 }
 
 /// [`run_suites`], noting in `facts` what the report also needs outside the tests.
@@ -493,13 +518,14 @@ pub(crate) fn run_suites_noting(
     if let Some((psram, ms)) =
         session.read(PSRAM, "PSRAM eFuse read", |probe| probe.embedded_psram())?
     {
-        let read = match psram {
+        let read = match &psram {
             None => SafeText::from_host("none in package"),
             Some(mem) => {
-                SafeText::from_board(&format!("{} in package{}", size_of(&mem), vendor_of(&mem)))
+                SafeText::from_board(&format!("{} in package{}", size_of(mem), vendor_of(mem)))
             }
         };
         session.record(PSRAM, Outcome::pass(ms, None, Some(read)));
+        facts.psram = Some(psram);
     }
 
     if let Some((flash, ms)) =
@@ -522,6 +548,7 @@ pub(crate) fn run_suites_noting(
         } else {
             session.record(JEDEC_ID, Outcome::pass(ms, None, read));
             flash_id = Some(id);
+            facts.flash_id = Some(id);
         }
     }
 
@@ -656,6 +683,13 @@ impl Session<'_> {
             (self.observer)(Progress::Started(id));
         }
         started.is_ok()
+    }
+
+    /// Announces that the board started `id` without marking it in flight: the board session
+    /// holds each result until its suite's `end` (duplicates, spec §7), so the next test starts
+    /// before the last one is recorded.
+    fn announce(&mut self, id: TestId) {
+        (self.observer)(Progress::Started(id));
     }
 
     /// Records the outcome of `id`; a refusal is a runner bug (debug assertion).

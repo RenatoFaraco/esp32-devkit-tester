@@ -397,6 +397,9 @@ fn suite_of(name: &str) -> Option<Suite> {
         Suite::Efuse,
         Suite::Flash,
         Suite::Load,
+        Suite::Mem,
+        Suite::Cpu,
+        Suite::Clock,
     ]
     .into_iter()
     .find(|suite| suite.as_str() == name)

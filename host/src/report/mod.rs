@@ -147,11 +147,17 @@ pub enum Suite {
     Flash,
     /// The test image loaded into RAM through the ROM (v0.2).
     Load,
+    /// Memory, from the test image: SRAM and PSRAM March C-, PSRAM size (v0.2).
+    Mem,
+    /// CPU, from the test image: cores that run and clock (v0.2).
+    Cpu,
+    /// Clocks, from the test image: crystal against the PC clock, temperature sensor (v0.2).
+    Clock,
 }
 
 impl Suite {
     /// Stable lowercase name used in the report (`"port"`, `"rom"`, `"efuse"`, `"flash"`,
-    /// `"load"`).
+    /// `"load"`, `"mem"`, `"cpu"`, `"clock"`).
     pub fn as_str(self) -> &'static str {
         match self {
             Suite::Port => "port",
@@ -159,6 +165,9 @@ impl Suite {
             Suite::Efuse => "efuse",
             Suite::Flash => "flash",
             Suite::Load => "load",
+            Suite::Mem => "mem",
+            Suite::Cpu => "cpu",
+            Suite::Clock => "clock",
         }
     }
 }

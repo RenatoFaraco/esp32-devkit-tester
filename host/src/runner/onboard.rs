@@ -18,12 +18,12 @@ use std::time::Duration;
 use super::session::{
     Action, BoardSession, DONE_MARGIN_MS, Expected, HELLO_TIMEOUT_MS, Planned, RUN_TIMEOUT_MS,
 };
-use super::{RAM_IMAGE, REVISION, Session};
+use super::{RAM_IMAGE, REVISION, Session, rules};
 use crate::chips::ChipCaps;
 use crate::image::{self, ImageError};
-use crate::probe::protocol::{LineFramer, run_line};
-use crate::probe::{RamImage, Revision};
-use crate::report::{Outcome, SafeText};
+use crate::probe::protocol::{Image, LineFramer, run_line};
+use crate::probe::{EmbeddedMem, FlashId, RamImage, Revision};
+use crate::report::{Outcome, SafeText, State};
 use crate::transport::Mac;
 
 /// SKIP reason without the user's consent (spec §8).
@@ -36,12 +36,10 @@ pub const FAIL_NO_FIRMWARE_DIR: &str =
 /// Wire speed of the load on a USB-UART bridge (measured on the bench in #78).
 const LOAD_BAUD: u32 = 460_800;
 
-/// Longest wait of one console read: how often the timeouts are looked at.
-const POLL: Duration = Duration::from_millis(100);
-
-/// The firmware's tests this host knows. None yet: the suites come with #82, and a test may only
-/// enter here together with its suite in the firmware (spec §7, "did not plan this test").
-const PLAN: [Planned; 0] = [];
+/// Longest wait of one console read. Each line is stamped with the time of the read that
+/// brought it, so this is also the resolution of the PC's clock in `clock/xtal-vs-host`: 20 ms
+/// over its 2 s is 1 %, inside the rule's 2 %.
+const POLL: Duration = Duration::from_millis(20);
 
 /// Whether the test image may be loaded into the board's RAM.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,8 +54,9 @@ pub enum OnBoard {
     },
 }
 
-/// What the ROM said about the board, needed to choose the image and to check its `hello`.
-#[derive(Debug, Clone, Copy)]
+/// What the ROM said about the board, needed to choose the image, to check its `hello` and to
+/// judge the firmware's results.
+#[derive(Debug, Clone)]
 pub(super) struct Facts {
     /// Capability row of the chip.
     pub(super) caps: &'static ChipCaps,
@@ -65,15 +64,25 @@ pub(super) struct Facts {
     pub(super) mac: Mac,
     /// Silicon revision, when `rom/revision` read it.
     pub(super) revision: Option<Revision>,
+    /// `efuse/psram`, when it was read (`Some(None)`: no PSRAM in the package).
+    pub(super) psram: Option<Option<EmbeddedMem>>,
+    /// `flash/jedec-id`, when it was read.
+    pub(super) flash_id: Option<FlashId>,
 }
 
-/// Runs [`RAM_IMAGE`] on the ROM session open in `session` and records its outcome. The caller
-/// still owes the board its hard reset, whatever happened here.
-pub(super) fn run(session: &mut Session, options: &OnBoard, facts: Facts) {
+/// Runs [`RAM_IMAGE`] on the ROM session open in `session`, then the firmware's tests of `plan`
+/// ([`super::firmware::plan`]), recording every outcome. The caller still owes the board its hard
+/// reset, whatever happened here.
+///
+/// When the load does not happen or fails, the tests of `plan` are SKIP `not run:
+/// load/ram-image failed` (or `skipped`), spec §8.
+pub(super) fn run(session: &mut Session, options: &OnBoard, facts: &Facts, plan: &[Planned]) {
     let (image, bytes) = match prepare(options, facts) {
         Ok(ready) => ready,
         Err(outcome) => {
+            let skipped = outcome.state() == State::Skip;
             session.record(RAM_IMAGE, *outcome);
+            not_run(session, plan, skipped);
             return;
         }
     };
@@ -81,28 +90,45 @@ pub(super) fn run(session: &mut Session, options: &OnBoard, facts: Facts) {
         return;
     }
     let start = session.clock.now_ms();
-    let loaded = session
+    let load = session
         .probe
         .load_ram(&image, LOAD_BAUD, &mut |_| {})
-        .map_err(|error| format!("{error} during the RAM load"))
-        .and_then(|stats| Ok((stats, converse(session, facts)?)));
-    let ms = session.clock.now_ms().saturating_sub(start);
-    let outcome = match loaded {
-        Ok((stats, fw)) => {
-            let read = format!(
-                "{bytes} bytes in {} ms, firmware {fw}",
-                stats.elapsed.as_millis()
-            );
-            Outcome::pass(ms, None, Some(SafeText::from_board(&read)))
+        .map_err(|error| format!("{error} during the RAM load"));
+    let loaded = match load {
+        Ok(stats) => Loaded {
+            start,
+            bytes,
+            load_ms: stats.elapsed.as_millis(),
+        },
+        Err(reason) => {
+            let ms = session.clock.now_ms().saturating_sub(start);
+            session.record(RAM_IMAGE, Outcome::fail(&reason, ms, None, None));
+            not_run(session, plan, false);
+            return;
         }
-        Err(reason) => Outcome::fail(&reason, ms, None, None),
     };
-    session.record(RAM_IMAGE, outcome);
+    converse(session, facts, plan, &loaded);
+}
+
+/// The load that worked, for the outcome of [`RAM_IMAGE`] once the image has said `hello`.
+struct Loaded {
+    start: u64,
+    bytes: u64,
+    load_ms: u128,
+}
+
+/// Every test of `plan` did not run because the load failed (or was skipped).
+fn not_run(session: &mut Session, plan: &[Planned], skipped: bool) {
+    let verb = if skipped { "skipped" } else { "failed" };
+    let reason = format!("not run: {RAM_IMAGE} {verb}");
+    for test in plan {
+        session.record(test.id, Outcome::skip(&reason));
+    }
 }
 
 /// The image for this board and how many bytes of it go to RAM, or the outcome that says why
 /// there is none. Touches only the PC's disk.
-fn prepare(options: &OnBoard, facts: Facts) -> Result<(RamImage, u64), Box<Outcome>> {
+fn prepare(options: &OnBoard, facts: &Facts) -> Result<(RamImage, u64), Box<Outcome>> {
     let fail = |reason: &str| Box::new(Outcome::fail(reason, 0, None, None));
     let skip = |reason: &str| Box::new(Outcome::skip(reason));
     let OnBoard::Confirmed { firmware_dir } = options else {
@@ -141,20 +167,27 @@ fn prepare(options: &OnBoard, facts: Facts) -> Result<(RamImage, u64), Box<Outco
     Ok((image, bytes))
 }
 
-/// Talks to the image that just started until its session is over: the version it said in the
-/// `hello`, or why the load failed.
-fn converse(session: &mut Session, facts: Facts) -> Result<String, String> {
+/// Talks to the image that just started until its session is over, recording [`RAM_IMAGE`]
+/// when the image says who it is (or why the load failed), and each test of `plan` as it ends.
+fn converse(session: &mut Session, facts: &Facts, plan: &[Planned], loaded: &Loaded) {
     const LOST: &str = "during the session with the test firmware";
     let expected = Expected {
         fw: env!("CARGO_PKG_VERSION").to_owned(),
         target: facts.caps.target.to_owned(),
         mac: facts.mac,
     };
-    let mut board = BoardSession::new(expected, &PLAN, session.clock.now_ms());
+    let mut rules = rules::Facts {
+        caps: facts.caps,
+        psram: facts.psram.as_ref().map(Option::as_ref),
+        flash_id: facts.flash_id,
+        rom_md5: None,
+        pure_image: false,
+    };
+    let mut board = BoardSession::new(expected, plan, session.clock.now_ms());
     let mut framer = LineFramer::new();
     let mut buf = [0u8; 512];
     let mut empty_reads = 0;
-    let mut loaded = Err("the firmware stopped responding".to_owned());
+    let mut answered = false;
     while !board.is_over() {
         let read = session.probe.console_read(&mut buf, POLL);
         let now = session.clock.now_ms();
@@ -166,7 +199,7 @@ fn converse(session: &mut Session, facts: Facts) -> Result<String, String> {
                 });
                 actions.extend(board.tick(now));
                 empty_reads = if n == 0 { empty_reads + 1 } else { 0 };
-                if empty_reads > max_empty_reads() {
+                if empty_reads > max_empty_reads(plan) {
                     actions.extend(board.fail(now, "the firmware stopped responding"));
                 }
             }
@@ -179,21 +212,44 @@ fn converse(session: &mut Session, facts: Facts) -> Result<String, String> {
                         actions.extend(board.fail(now, &format!("{error} {LOST}")));
                     }
                 }
-                Action::Loaded { fw } => loaded = Ok(fw),
-                Action::LoadFailed { reason } => loaded = Err(reason),
-                // PLAN is empty: there is no test to announce.
-                Action::Started(_) | Action::Finished(..) => {}
+                Action::Loaded { fw, image } => {
+                    answered = true;
+                    rules.pure_image = image == Image::Pure;
+                    let read = format!(
+                        "{} bytes in {} ms, firmware {fw}",
+                        loaded.bytes, loaded.load_ms
+                    );
+                    let ms = now.saturating_sub(loaded.start);
+                    let outcome = Outcome::pass(ms, None, Some(SafeText::from_board(&read)));
+                    session.record(RAM_IMAGE, outcome);
+                }
+                Action::LoadFailed { reason } => {
+                    answered = true;
+                    let ms = now.saturating_sub(loaded.start);
+                    session.record(RAM_IMAGE, Outcome::fail(&reason, ms, None, None));
+                    not_run(session, plan, false);
+                }
+                Action::Started(id) => session.announce(id),
+                Action::Finished(id, ended) => {
+                    session.record(id, rules::judge(id, ended, &rules));
+                }
             }
         }
     }
-    loaded
+    if !answered {
+        // Unreachable: the session ends only through a hello that matched or a failure.
+        let ms = session.clock.now_ms().saturating_sub(loaded.start);
+        let outcome = Outcome::fail("the firmware stopped responding", ms, None, None);
+        session.record(RAM_IMAGE, outcome);
+        not_run(session, plan, false);
+    }
 }
 
 /// Empty console reads in a row after which the session ends even if the clock says otherwise:
 /// ten times what the timeouts of the session allow, so it never decides before they do.
-fn max_empty_reads() -> u64 {
+fn max_empty_reads(plan: &[Planned]) -> u64 {
     let poll = u64::try_from(POLL.as_millis()).unwrap_or(u64::MAX);
-    let session = PLAN.iter().fold(
+    let session = plan.iter().fold(
         HELLO_TIMEOUT_MS + RUN_TIMEOUT_MS + DONE_MARGIN_MS,
         |sum, test| sum.saturating_add(test.timeout_ms),
     );

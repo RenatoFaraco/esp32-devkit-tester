@@ -59,9 +59,9 @@ Firmware de teste só na RAM, pelo ROM e sem stub; um setor em branco como únic
 - [x] Protocolo: parser `@DKT1` no host (#79); emissor `dkt_report` no firmware (#80)
 - [x] Sessão na placa: carga, console, handshake e `load/ram-image` no relatório e no `--json` (#81);
       `--yes` e `--firmware-dir` só na linha de comando
-- [ ] Catálogo v0.2 (`mem`, `cpu`, `clock`, `flash`) e regras do host no runner/report e no `--json` (#82).
-      Cada teste entra no plano do host junto com a suíte dele no firmware: antes disso ele sairia
-      FAIL "the firmware did not plan this test"
+- [x] Catálogo v0.2 (`mem`, `cpu`, `clock`, `flash`) e regras do host no runner/report e no `--json` (#82).
+      Cada teste entra no plano do host junto com a suíte dele no firmware: a lista
+      `FIRMWARE_SUITES` (`host/src/runner/firmware.rs`) está vazia, e cada #84–#86 liga a sua
 - [ ] Consentimento na TUI (tudo / só RAM / só ROM), `--no-flash-write`, progresso (#83)
 - [ ] Suítes `mem` (SRAM/PSRAM March C-), `cpu`, `clock`; flash só leitura
 - [ ] Portões de segurança (SDM, Secure Boot, flash cifrada) e campo `ram_image` na tabela
